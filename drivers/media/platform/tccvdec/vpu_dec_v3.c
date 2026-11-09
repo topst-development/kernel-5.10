@@ -150,7 +150,7 @@ typedef struct vdec_t {
 	int32_t size_ext;
 } vdec_t;
 
-static int vdec_scaler_process(vdec_t *pInst, vdec_v3_decode_out_t vpu_output, struct tcc_codec_decode_output_t *output);
+static int vdec_scaler_process(vdec_t *pInst, const vdec_v3_decode_out_t *vpu_output, struct tcc_codec_decode_output_t *output);
 
 
 static enum vpu_return_code vdec_cmd_process(int32_t cmd, unsigned long* args, vdec_t *pVdec)
@@ -643,7 +643,7 @@ int vdec_decode(vdec_handle_h handle, struct tcc_codec_bs_t* bs, struct tcc_code
 		{
 			output->status = TCC_VIDEO_CODEC_STATUS_DISPLAYABLE;
 
-			if (vdec_scaler_process(pInst, pInst->decode_info.output, output) < 0) {
+			if (vdec_scaler_process(pInst, &pInst->decode_info.output, output) < 0) {
 				tcvdec_err("[VDEC-%d] Scaler processing failed", pInst->vdec_id);
 			}
 		}
@@ -725,7 +725,7 @@ enum vpu_return_code vdec_drain(vdec_handle_h handle, struct tcc_codec_decode_ou
 			output->width =  pInst->drain_info.output.out_info.display_width;
 			output->height =  pInst->drain_info.output.out_info.display_height;
 			
-			vdec_scaler_process(pInst, pInst->drain_info.output, output);
+			vdec_scaler_process(pInst, &pInst->drain_info.output, output);
 
 			output->displayIndex = pInst->drain_info.output.out_info.display_idx;
 		}
@@ -916,7 +916,7 @@ enum vpu_return_code vdec_register_framebuffer(vdec_handle_h handle, struct devi
 	return vpu_ret;
 }
 
-static int vdec_scaler_process(vdec_t *pInst, vdec_v3_decode_out_t vpu_output, struct tcc_codec_decode_output_t *output)
+static int vdec_scaler_process(vdec_t *pInst, const vdec_v3_decode_out_t *vpu_output, struct tcc_codec_decode_output_t *output)
 {
 	struct SCALER_TYPE scaler_info;
 	int i;
@@ -926,20 +926,20 @@ static int vdec_scaler_process(vdec_t *pInst, vdec_v3_decode_out_t vpu_output, s
 	scaler_info.responsetype        = SCALER_POLLING;
 	
 	scaler_info.src_fmt             = SCLAER_COMPRESS_DATA;
-	scaler_info.src_ImgWidth        = vpu_output.out_info.decoded_width - vpu_output.out_info.decoded_crop.left - vpu_output.out_info.decoded_crop.right;
-	scaler_info.src_ImgHeight       = vpu_output.out_info.decoded_height - vpu_output.out_info.decoded_crop.bottom - vpu_output.out_info.decoded_crop.top;
+	scaler_info.src_ImgWidth        = vpu_output->out_info.decoded_width - vpu_output->out_info.decoded_crop.left - vpu_output->out_info.decoded_crop.right;
+	scaler_info.src_ImgHeight       = vpu_output->out_info.decoded_height - vpu_output->out_info.decoded_crop.bottom - vpu_output->out_info.decoded_crop.top;
 
 	if(pInst->init_info.input.codec_id == VCODEC_ID_AVC) {
 		scaler_info.src_fmt         = SCALER_YUV420_inter;
-		scaler_info.src_Yaddr		= (unsigned long)vpu_output.display_out[VPU_PA][VPU_COMP_Y];
-		scaler_info.src_Uaddr		= (unsigned long)vpu_output.display_out[VPU_PA][VPU_COMP_U];
-		scaler_info.src_Vaddr		= (unsigned long)vpu_output.display_out[VPU_PA][VPU_COMP_V];
+		scaler_info.src_Yaddr		= (unsigned long)vpu_output->display_out[VPU_PA][VPU_COMP_Y];
+		scaler_info.src_Uaddr		= (unsigned long)vpu_output->display_out[VPU_PA][VPU_COMP_U];
+		scaler_info.src_Vaddr		= (unsigned long)vpu_output->display_out[VPU_PA][VPU_COMP_V];
 	}
 
-	scaler_info.src_winLeft         = vpu_output.out_info.decoded_crop.left;
-	scaler_info.src_winTop          = vpu_output.out_info.decoded_crop.top;
-	scaler_info.src_winRight        = vpu_output.out_info.decoded_crop.right + scaler_info.src_ImgWidth;
-	scaler_info.src_winBottom       = vpu_output.out_info.decoded_crop.bottom + scaler_info.src_ImgHeight;
+	scaler_info.src_winLeft         = vpu_output->out_info.decoded_crop.left;
+	scaler_info.src_winTop          = vpu_output->out_info.decoded_crop.top;
+	scaler_info.src_winRight        = vpu_output->out_info.decoded_crop.right + scaler_info.src_ImgWidth;
+	scaler_info.src_winBottom       = vpu_output->out_info.decoded_crop.bottom + scaler_info.src_ImgHeight;
 
 	scaler_info.dest_Yaddr 			= (unsigned long)output->fb.pa[VPU_FRAMEBUFFER_Y];
 	scaler_info.dest_Uaddr 			= (unsigned long)output->fb.pa[VPU_FRAMEBUFFER_Y];
@@ -947,54 +947,54 @@ static int vdec_scaler_process(vdec_t *pInst, vdec_v3_decode_out_t vpu_output, s
 
 	scaler_info.dst_rgb_swap        = 0;
 	scaler_info.dest_fmt            = SCALER_RGB565;
-	scaler_info.dest_ImgWidth       = vpu_output.out_info.display_width - vpu_output.out_info.display_crop.left - vpu_output.out_info.display_crop.right;
-	scaler_info.dest_ImgHeight      = vpu_output.out_info.display_height - vpu_output.out_info.display_crop.bottom - vpu_output.out_info.display_crop.top;
+	scaler_info.dest_ImgWidth       = vpu_output->out_info.display_width - vpu_output->out_info.display_crop.left - vpu_output->out_info.display_crop.right;
+	scaler_info.dest_ImgHeight      = vpu_output->out_info.display_height - vpu_output->out_info.display_crop.bottom - vpu_output->out_info.display_crop.top;
 
-	scaler_info.dest_winLeft        = vpu_output.out_info.display_crop.left;
-	scaler_info.dest_winTop         = vpu_output.out_info.display_crop.top;
-	scaler_info.dest_winRight       = vpu_output.out_info.display_crop.right + scaler_info.dest_ImgWidth;
-	scaler_info.dest_winBottom      = vpu_output.out_info.display_crop.bottom + scaler_info.dest_ImgHeight;
+	scaler_info.dest_winLeft        = vpu_output->out_info.display_crop.left;
+	scaler_info.dest_winTop         = vpu_output->out_info.display_crop.top;
+	scaler_info.dest_winRight       = vpu_output->out_info.display_crop.right + scaler_info.dest_ImgWidth;
+	scaler_info.dest_winBottom      = vpu_output->out_info.display_crop.bottom + scaler_info.dest_ImgHeight;
 
 	/*
 	tcvdec_info("[VDEC-%d] Source Crop Info %d:%d:%d:%d", 
 		pInst->vdec_id, 
-		vpu_output.out_info.decoded_crop.left, 
-		vpu_output.out_info.decoded_crop.top, 
-		vpu_output.out_info.decoded_crop.right, 
-		vpu_output.out_info.decoded_crop.bottom);
+		vpu_output->out_info.decoded_crop.left, 
+		vpu_output->out_info.decoded_crop.top, 
+		vpu_output->out_info.decoded_crop.right, 
+		vpu_output->out_info.decoded_crop.bottom);
 
 	tcvdec_info("[VDEC-%d] Destination Crop Info %d:%d:%d:%d", 
 		pInst->vdec_id, 
-		vpu_output.out_info.display_crop.left, 
-		vpu_output.out_info.display_crop.top, 
-		vpu_output.out_info.display_crop.right,
-		vpu_output.out_info.display_crop.bottom);
+		vpu_output->out_info.display_crop.left, 
+		vpu_output->out_info.display_crop.top, 
+		vpu_output->out_info.display_crop.right,
+		vpu_output->out_info.display_crop.bottom);
 
 	tcvdec_info("[VDEC-%d] Destination resolution = %dx%d", pInst->vdec_id, scaler_info.dest_ImgWidth, scaler_info.dest_ImgHeight);
-	tcvdec_info("[VDEC-%d] DMA_align resolution = %dx%d", pInst->vdec_id, vpu_output.out_info.dma_buf_align_width, vpu_output.out_info.dma_buf_align_height);
+	tcvdec_info("[VDEC-%d] DMA_align resolution = %dx%d", pInst->vdec_id, vpu_output->out_info.dma_buf_align_width, vpu_output->out_info.dma_buf_align_height);
 	tcvdec_info("[VDEC-%d] Decoded resolution = %dx%d", pInst->vdec_id, scaler_info.src_ImgWidth, scaler_info.src_ImgHeight);
 	*/
 
 	if(pInst->init_info.input.codec_id == VCODEC_ID_HEVC || pInst->init_info.input.codec_id == VCODEC_ID_VP9) {
-		scaler_info.mapConv_info.m_CompressedY[VPU_PA] 		= vpu_output.out_info.disp_map_conv_info.compressed_y[VPU_PA];
-		scaler_info.mapConv_info.m_CompressedY[VPU_KVA] 	= vpu_output.out_info.disp_map_conv_info.compressed_y[VPU_KVA];
-		scaler_info.mapConv_info.m_CompressedCb[VPU_PA] 	= vpu_output.out_info.disp_map_conv_info.compressed_cb[VPU_PA];
-		scaler_info.mapConv_info.m_CompressedCb[VPU_KVA] 	= vpu_output.out_info.disp_map_conv_info.compressed_cb[VPU_KVA];
-		scaler_info.mapConv_info.m_FbcYOffsetAddr[VPU_PA] 	= vpu_output.out_info.disp_map_conv_info.fbc_y_offset_addr[VPU_PA];
-		scaler_info.mapConv_info.m_FbcYOffsetAddr[VPU_KVA] 	= vpu_output.out_info.disp_map_conv_info.fbc_y_offset_addr[VPU_KVA];
-		scaler_info.mapConv_info.m_FbcCOffsetAddr[VPU_PA] 	= vpu_output.out_info.disp_map_conv_info.fbc_c_offset_addr[VPU_PA];
-		scaler_info.mapConv_info.m_FbcCOffsetAddr[VPU_KVA] 	= vpu_output.out_info.disp_map_conv_info.fbc_c_offset_addr[VPU_KVA];
+		scaler_info.mapConv_info.m_CompressedY[VPU_PA] 		= vpu_output->out_info.disp_map_conv_info.compressed_y[VPU_PA];
+		scaler_info.mapConv_info.m_CompressedY[VPU_KVA] 	= vpu_output->out_info.disp_map_conv_info.compressed_y[VPU_KVA];
+		scaler_info.mapConv_info.m_CompressedCb[VPU_PA] 	= vpu_output->out_info.disp_map_conv_info.compressed_cb[VPU_PA];
+		scaler_info.mapConv_info.m_CompressedCb[VPU_KVA] 	= vpu_output->out_info.disp_map_conv_info.compressed_cb[VPU_KVA];
+		scaler_info.mapConv_info.m_FbcYOffsetAddr[VPU_PA] 	= vpu_output->out_info.disp_map_conv_info.fbc_y_offset_addr[VPU_PA];
+		scaler_info.mapConv_info.m_FbcYOffsetAddr[VPU_KVA] 	= vpu_output->out_info.disp_map_conv_info.fbc_y_offset_addr[VPU_KVA];
+		scaler_info.mapConv_info.m_FbcCOffsetAddr[VPU_PA] 	= vpu_output->out_info.disp_map_conv_info.fbc_c_offset_addr[VPU_PA];
+		scaler_info.mapConv_info.m_FbcCOffsetAddr[VPU_KVA] 	= vpu_output->out_info.disp_map_conv_info.fbc_c_offset_addr[VPU_KVA];
 
-		scaler_info.mapConv_info.m_uiCompressionTableLumaSize  		= vpu_output.out_info.disp_map_conv_info.compression_table_luma_size;
-		scaler_info.mapConv_info.m_uiCompressionTableChromaSize 	= vpu_output.out_info.disp_map_conv_info.compression_table_chroma_size;
-		scaler_info.mapConv_info.m_uiLumaStride  					= vpu_output.out_info.disp_map_conv_info.luma_stride;
-		scaler_info.mapConv_info.m_uiChromaStride 					= vpu_output.out_info.disp_map_conv_info.chroma_stride;
-		scaler_info.mapConv_info.m_uiLumaBitDepth 					= vpu_output.out_info.disp_map_conv_info.luma_bit_depth;
-		scaler_info.mapConv_info.m_uiChromaBitDepth 				= vpu_output.out_info.disp_map_conv_info.chroma_bit_depth;
-		scaler_info.mapConv_info.m_uiFrameEndian 					= vpu_output.out_info.disp_map_conv_info.frame_endian;
+		scaler_info.mapConv_info.m_uiCompressionTableLumaSize  		= vpu_output->out_info.disp_map_conv_info.compression_table_luma_size;
+		scaler_info.mapConv_info.m_uiCompressionTableChromaSize 	= vpu_output->out_info.disp_map_conv_info.compression_table_chroma_size;
+		scaler_info.mapConv_info.m_uiLumaStride  					= vpu_output->out_info.disp_map_conv_info.luma_stride;
+		scaler_info.mapConv_info.m_uiChromaStride 					= vpu_output->out_info.disp_map_conv_info.chroma_stride;
+		scaler_info.mapConv_info.m_uiLumaBitDepth 					= vpu_output->out_info.disp_map_conv_info.luma_bit_depth;
+		scaler_info.mapConv_info.m_uiChromaBitDepth 				= vpu_output->out_info.disp_map_conv_info.chroma_bit_depth;
+		scaler_info.mapConv_info.m_uiFrameEndian 					= vpu_output->out_info.disp_map_conv_info.frame_endian;
 
 		for (i = 0; i < 17; i++) {
-			scaler_info.mapConv_info.m_Reserved[i] = vpu_output.out_info.disp_map_conv_info.reserved[i];
+			scaler_info.mapConv_info.m_Reserved[i] = vpu_output->out_info.disp_map_conv_info.reserved[i];
 		}
 	}
 
