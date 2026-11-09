@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
 * Copyright 2025 Telechips Inc.
 * Contact: jayhouse@telechips.com
 */
@@ -56,7 +56,7 @@
 
 #define WAVE_CAL_CORE_BUFFER_SIZE	(0x1400000) /*bitstream buffer, userdata buffer, work buffer*/
 #define WAVE_CAL_ADD_FB	(10)
-#define WAVE_CAL_FRAMEBUFFER(w, h, f) (ARRAY_MBYTE(((w*h*2)+((w*h*38)/100)+((w*h*9)/1000))*(f+WAVE_CAL_ADD_FB))*USE_INTERNAL_FB)
+#define WAVE_CAL_FRAMEBUFFER(w, h, f) (ARRAY_MBYTE(((w*h*2)+((w*h*38)/100)+((w*h*9)/1000))*(f+WAVE_CAL_ADD_FB)))
 #define WAVE_CAL_PROCBUFFER(use, w, h, f) \
 	((WAVE_CAL_CORE_BUFFER_SIZE + WAVE_CAL_FRAMEBUFFER(w, h, f))*use)
 
@@ -65,18 +65,24 @@
 //wave410
 #define WAVE_CAL_CORE_BUFFER_SIZE	(0x1400000)
 #define WAVE_CAL_ADD_FB	(10)
-#define WAVE_CAL_FRAMEBUFFER(w, h, f) (ARRAY_MBYTE(((w*h*2)+((w*h*37)/100))*(f+WAVE_CAL_ADD_FB))*USE_INTERNAL_FB)
+#define WAVE_CAL_FRAMEBUFFER(w, h, f) (ARRAY_MBYTE(((w*h*2)+((w*h*37)/100))*(f+WAVE_CAL_ADD_FB)))
 #define WAVE_CAL_PROCBUFFER(use, w, h, f) \
 	((WAVE_CAL_CORE_BUFFER_SIZE + WAVE_CAL_FRAMEBUFFER(w, h, f))*use)
 
 #endif //CONFIG_SUPPORT_TCC_WAVE512_4K_D2
 
-#define VPU_CAL_CORE_BUFFER_SIZE	(0x400000)
+#define VPU_CAL_CORE_BUFFER_SIZE	(0x800000)
 #define VPU_CAL_ADD_FB	(7)
 #define VPU_CAL_FRAMEBUFFER(w, h, f) (ARRAY_MBYTE(((w*h*182)/100)*(f+VPU_CAL_ADD_FB))*USE_INTERNAL_FB)
+/* Additional buffers calculation for external framebuffer mode
+ * When USE_EXTERNAL_FRAMEBUFFER_IN_DECODER is used, these buffers need to be allocated separately
+ * since user only provides YUV buffer. When not used, these are already included in framebuffer calculation.
+ * Includes: MV Col Buffer, AVC Slice Save Buffer, VP8 MB Save Buffer
+ */
+#define VPU_CAL_ETC_BUFFER(w, h, f) \
+	(USE_INTERNAL_FB ? 0 : ARRAY_MBYTE(((w*h*182)*20/10000)*(f+VPU_CAL_ADD_FB) + 0x180000 + 0x100000))
 #define VPU_CAL_PROCBUFFER(use, w, h, f) \
-	((VPU_CAL_CORE_BUFFER_SIZE + VPU_CAL_FRAMEBUFFER(w, h, f))*use)
-
+	((VPU_CAL_CORE_BUFFER_SIZE + VPU_CAL_FRAMEBUFFER(w, h, f) + VPU_CAL_ETC_BUFFER(w, h, f))*use)
 
 //Encoder
 #define VPU_CAL_ENC_CORE_BUFFER_SIZE (0x300000) /*bitstream buffer, work buffer*/
@@ -159,16 +165,17 @@
 #endif
 
 #if defined(CONFIG_SUPPORT_TCC_WAVE420L_VPU_HEVC_ENC)
-#if defined(CONFIG_SUPPORT_TCC_WAVE420L_2ND_VPU_HEVC_ENC)
-#define VPU_HEVC_ENC_WORK_BUF_SIZE (VPU_HEVC_ENC_WORK_CODE_BUF_SIZE * 2)
-#else
-#define VPU_HEVC_ENC_WORK_BUF_SIZE (VPU_HEVC_ENC_WORK_CODE_BUF_SIZE)
-#endif
-#elif defined(CONFIG_SUPPORT_TCC_WAVE420L_2ND_VPU_HEVC_ENC)
 #define VPU_HEVC_ENC_WORK_BUF_SIZE (VPU_HEVC_ENC_WORK_CODE_BUF_SIZE)
 #else
 #define VPU_HEVC_ENC_WORK_BUF_SIZE (0)
 #endif
+
+#if defined(CONFIG_SUPPORT_TCC_WAVE420L_2ND_VPU_HEVC_ENC)
+#define VPU_HEVC_ENC2_WORK_BUF_SIZE (VPU_HEVC_ENC_WORK_CODE_BUF_SIZE)
+#else
+#define VPU_HEVC_ENC2_WORK_BUF_SIZE (0)
+#endif
+
 
 #if INST_ENC_1ST_USE  || INST_ENC_2ND_USE   || \
    INST_ENC_3RD_USE   || INST_ENC_4TH_USE   || \
@@ -202,10 +209,14 @@
 #define USER_DATA_BUF_SIZE (64*1024)
 #endif
 
+
+// Memory size when retrieving vpu_share_m from DT
+#define VPU_SHARE_M_SIZE (0x1000) //4k
+
 /*
  * VPU FW
  */
-#define ENABLE_VPU_FW_LOADING
+//#define ENABLE_VPU_FW_LOADING
 #if defined (ENABLE_VPU_FW_LOADING)
 #define VPU_FW_SIZE (8 * 512 * 1024)
 #else
@@ -218,10 +229,10 @@
 						WAVExxx_WORK_BUF_SIZE + \
 						G2V2_VP9_WORK_BUF_SIZE + \
 						JPU_WORK_BUF_SIZE + \
-						VPU_HEVC_ENC_WORK_BUF_SIZE + \
+						VPU_HEVC_ENC_WORK_BUF_SIZE + VPU_HEVC_ENC2_WORK_BUF_SIZE + \
 						(VPU_ENC_HEADER_BUF_SIZE * VPU_ENC_MAX_CNT) + \
-						(USER_DATA_BUF_SIZE * VPU_INST_MAX)) + \
-						VPU_FW_SIZE)
+						(USER_DATA_BUF_SIZE * VPU_INST_MAX) + \
+						VPU_FW_SIZE))
 
 
 // Decoder

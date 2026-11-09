@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
- * SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
  * Copyright 2025 Telechips Inc.
  * Contact: shkim@telechips.com
  */
@@ -30,7 +30,7 @@
 
 #define WORK_CODE_PARA_BUF_SIZE                   (SIZE_BIT_WORK + (WORK_BUF_SIZE * MAX_NUM_INSTANCE))
 
-#define LARGE_STREAM_BUF_SIZE                     0x200000
+#define LARGE_STREAM_BUF_SIZE                     0x600000
 #define SLICE_SAVE_SIZE                           0x180000	//1.5MB : buffer for ASO/FMO
 #define VP8_MB_SAVE_SIZE                          0x100000
 

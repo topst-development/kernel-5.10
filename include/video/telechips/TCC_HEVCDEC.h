@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
- * SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
  * Copyright 2025 Telechips Inc.
  * Contact: shkim@telechips.com
  */
@@ -9,7 +9,7 @@
 
 #include "TCCxxxx_VPU_CODEC_COMMON.h"
 
-#define HEVCDEC_API_VERSION "4.0"
+#define HEVCDEC_API_VERSION "5.0"
 
 /**
  @brief Specific operation codes
@@ -17,9 +17,6 @@
 #define HEVCDEC_GET_VERSION        0x1000
 #define HEVCDEC_CTRL_LOG_STATUS    0x1002 /**< Command to control the log status using the hevc_dec_ctrl_log_status_t structure. This command can be issued at any time, even before initialization. */
 #define HEVCDEC_SET_FW_ADDRESS      0x1003 /**< Command to set firmware base address of the HEVC D1 decoder. */
-
-
-//#define USE_VPU_DISPLAY_MODE  //! use ring buffer
 
 #define HEVC_MAX_NUM_INSTANCE       4
 

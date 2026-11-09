@@ -1,24 +1,21 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
+
 #include "vpu_comm.h"
 #include "vpu_memtrace.h"
+#include "vpu_dbg.h"
+#include "vpu_dbg_info.h"
 
-//#define ENABLE_MEM_TRACE
-//#define SHOW_BLOCK_LIST
-extern int get_memtrace_enable(void);
+#define ENABLE_MEM_TRACE
 
-#define LIKELY(x)       			__builtin_expect((x), 1)
-#define UNLIKELY(x)     			__builtin_expect((x), 0)
+#define LIKELY(x)       		__builtin_expect((x), 1)
+#define UNLIKELY(x)     		__builtin_expect((x), 0)
 
-//#define PRINT_STATUS
-
-//#define DBGT(fmt, args...) 	printk("[%s:%d]" fmt "\n", __FUNCTION__, __LINE__, ## args)
-#define DBG(fmt, args...)	do { pr_err("[%s:%d]" fmt "\n", __FUNCTION__, __LINE__, ## args); } while (0)
-#define DBG_ERR(fmt, args...)	do { pr_err("[%s:%d]" fmt "\n", __FUNCTION__, __LINE__, ## args); } while (0)
-
+#define dlog_mem(msg...)		V_DBG(VPU_DBG_MEMORY, "[VPU_MEMTRACE][INFO]:" msg)
+#define err_mem(msg...)			V_DBG(VPU_DBG_MEMORY, "[VPU_MEMTRACE][ERR]:" msg)
 #define MEM_LOCK(m)				do { mutex_lock(m);	} while (0)
 #define MEM_UNLOCK(m)			do { mutex_unlock(m); } while (0)
 
@@ -46,22 +43,21 @@ static MemoryBlock_t *MEM_HEAD = INITIAL_NULL;
 static MemoryBlock_t *MEM_TAIL = INITIAL_NULL;
 #endif //#if defined(ENABLE_MEM_TRACE)
 
-static unsigned int block_count;
+static atomic_t block_count = ATOMIC_INIT(0);
 
-#if defined(SHOW_BLOCK_LIST)
+#if defined(ENABLE_MEM_TRACE)
 static void BlockPrint(void)
 {
 	MemoryBlock_t *tmp = MEM_HEAD;
-	DBG("-------------------------------");
+	dlog_mem("-------------------------------");
 	while (tmp) {
-		DBG("block:0x%x, address:0x%x", (int)tmp, (int)tmp->address);
+		dlog_mem("block:%p, ptr:0x%lx, size:%d, func:%s, line:%d",
+			 tmp, (unsigned long)tmp->address, tmp->size, tmp->function, tmp->line);
 		tmp = tmp->next;
 	}
-	DBG("-------------------------------\n");
+	dlog_mem("-------------------------------");
 }
-#endif
 
-#if defined(ENABLE_MEM_TRACE)
 static void BlockAlloc(long address, int size, const char *function, int line)
 {
 	MemoryBlock_t *block = MEM_ALLOC(sizeof(MemoryBlock_t));
@@ -69,8 +65,7 @@ static void BlockAlloc(long address, int size, const char *function, int line)
 	if (block != NULL) {
 		block->address = address;
 		block->size = size;
-		memset(block->function, 0x00, MAX_FUNC_NAME_SIZE);
-		strncpy(block->function, function, MAX_FUNC_NAME_SIZE - 1);
+		snprintf(block->function, MAX_FUNC_NAME_SIZE, "%s", function);
 
 		block->line = line;
 		block->prev = NULL;
@@ -85,16 +80,12 @@ static void BlockAlloc(long address, int size, const char *function, int line)
 			MEM_TAIL = block;
 		}
 
-#if defined(PRINT_STATUS)
-		DBG(">>>ALLOC ptr:0x%x, size:%d, func:%s, line:%d\n", (int)block->address, block->size, block->function, block->line);
-#endif
+		if (get_memtrace_show_block() == 1) {
+			dlog_mem(">>>ALLOC ptr:0x%lx, size:%d, func:%s, line:%d", (unsigned long)block->address, block->size, block->function, block->line);
+		}
 	} else {
-		DBG("kzalloc failed, call from:%s:%d", function, line);
+		err_mem("kzalloc failed, call from:%s:%d", function, line);
 	}
-
-#if defined(SHOW_BLOCK_LIST)
-	BlockPrint();
-#endif
 }
 
 static int BlockFree(long address)
@@ -120,9 +111,10 @@ static int BlockFree(long address)
 			if (tmp->next)
 				tmp->next->prev = tmp->prev;
 
-#if defined(PRINT_STATUS)
-			DBG(">>>DEL ptr:0x%x, size:%d, func:%s, line:%d\n", (int)tmp->address, tmp->size, tmp->function, tmp->line);
-#endif
+			if (get_memtrace_show_block() == 1) {
+				dlog_mem(">>>DEL ptr:0x%lx, size:%d, func:%s, line:%d", (unsigned long)tmp->address, tmp->size, tmp->function, tmp->line);
+			}
+
 			MEM_FREE(tmp);
 			tmp = NULL;
 			free_count = 1; // one memory freed
@@ -132,9 +124,9 @@ static int BlockFree(long address)
 		}
 	}
 
-#if defined(SHOW_BLOCK_LIST)
-	BlockPrint();
-#endif
+	if (get_memtrace_show_block() == 1) {
+		BlockPrint();
+	}
 
 	return free_count;
 }
@@ -148,12 +140,12 @@ static void BlockCheck(int *alloc_size, int *alloc_count, bool bDisplayLog)
 	MemoryBlock_t *tmp = MEM_HEAD;
 
 	if (bDisplayLog) {
-		DBG("--------------------------------------------------------------------------------------------------");
+		dlog_mem("--------------------------------------------------------------------------------------------------");
 	}
 
 	while (tmp) {
 		if ((count < (MAX_DISPLAY_LOG)) && (bDisplayLog == true)) {
-			DBG(">>>ALLOC ptr:0x%x, size:%d, func:%s, line:%d", (int)tmp->address, tmp->size, tmp->function, tmp->line);
+			dlog_mem(">>>ALLOC ptr:0x%lx, size:%d, func:%s, line:%d", (unsigned long)tmp->address, tmp->size, tmp->function, tmp->line);
 		}
 
 		count++;
@@ -171,11 +163,51 @@ static void BlockCheck(int *alloc_size, int *alloc_count, bool bDisplayLog)
 
 	if (bDisplayLog) {
 		if (count >= MAX_DISPLAY_LOG) {
-			DBG(">>> leack count is greater than %d", MAX_DISPLAY_LOG);
+			dlog_mem(">>> leack count is greater than %d", MAX_DISPLAY_LOG);
 		}
 
-		DBG("--------------------------------------------------------------------------------------------------");
+		dlog_mem("--------------------------------------------------------------------------------------------------");
 	}
+}
+
+void VPU_memtrace_cleanup(void)
+{
+	MemoryBlock_t *tmp = MEM_HEAD;
+	MemoryBlock_t *next;
+	int leaked_count = 0;
+	int leaked_size = 0;
+
+	MEM_LOCK(&m_mutex);
+
+	while (tmp) {
+		next = tmp->next;
+		leaked_count++;
+		leaked_size += tmp->size;
+
+		if (leaked_count <= 30) {
+			err_mem(">>>check ptr:0x%lx, size:%d, func:%s, line:%d",
+				tmp->address, tmp->size, tmp->function, tmp->line);
+		}
+
+		MEM_FREE(tmp);
+		tmp = next;
+	}
+
+	if (leaked_count > 0) {
+		err_mem("total memory remaining: %d blocks, %d bytes", leaked_count, leaked_size);
+		if (leaked_count > 30) {
+			err_mem("(Only first 30 leaks shown)");
+		}
+	}
+
+	MEM_HEAD = NULL;
+	MEM_TAIL = NULL;
+	MEM_UNLOCK(&m_mutex);
+}
+#else
+void VPU_memtrace_cleanup(void)
+{
+	dlog_mem("not enabled memory trace");
 }
 #endif //ENABLE_MEM_TRACE
 
@@ -196,7 +228,7 @@ void *KALLOC(size_t size, const char *func_str, int func_line)
 #endif
 
 	if (this_ptr != NULL) {
-		block_count++;
+		atomic_inc(&block_count);
 	}
 
 	return this_ptr;
@@ -204,6 +236,8 @@ void *KALLOC(size_t size, const char *func_str, int func_line)
 
 void KFREE(void *ptr, const char *func_str, int line)
 {
+	int should_free = 1;
+
 	if (ptr) {
 #ifdef ENABLE_MEM_TRACE
 		if (get_memtrace_enable() == 1) {
@@ -214,18 +248,25 @@ void KFREE(void *ptr, const char *func_str, int line)
 			MEM_UNLOCK(&m_mutex);
 
 			if (free_cnt == 0) {
-				DBG(">>>> can not find memory %s:%d", func_str, line);
+				err_mem(">>>> pointer not in trace list, ptr:%p at %s:%d",
+					ptr, func_str, line);
+				dump_stack();
+				should_free = 0;
 			}
 		}
 #endif
-		MEM_FREE(ptr);
-		block_count--;
+		if (should_free) {
+			MEM_FREE(ptr);
+			if (atomic_read(&block_count) > 0) {
+				atomic_dec(&block_count);
+			}
+		}
 	}
 }
 
 int VPU_mem_usage(void)
 {
-	DBG("VPU alloc count:%d", block_count);
+	dlog_mem("VPU alloc count:%d", atomic_read(&block_count));
 
 #ifdef ENABLE_MEM_TRACE
 	if (get_memtrace_enable() == 1) {
@@ -236,15 +277,15 @@ int VPU_mem_usage(void)
 		BlockCheck(&alloc_size, &alloc_count, true);
 		MEM_UNLOCK(&m_mutex);
 
-		DBG("-------------------------------------------------------------------------------------");
-		DBG("memory usage : nb_alloc:%d, %d byte", alloc_count, alloc_size);
-		DBG("-------------------------------------------------------------------------------------");
-		return alloc_size;
+		dlog_mem("-------------------------------------------------------------------------------------");
+		dlog_mem("memory usage : nb_alloc:%d, %d byte", alloc_count, alloc_size);
+		dlog_mem("-------------------------------------------------------------------------------------");
+		return alloc_count;
 	}
 
-	return 0;
+	return atomic_read(&block_count);
 #else
-	return block_count;
+	return atomic_read(&block_count);
 #endif
 }
 
@@ -261,9 +302,9 @@ int VPU_get_alloc_count(void)
 		return alloc_count;
 	}
 
-	return 0;
+	return atomic_read(&block_count);
 #else
-	return block_count;
+	return atomic_read(&block_count);
 #endif
 }
 
@@ -271,4 +312,4 @@ EXPORT_SYMBOL(KALLOC);
 EXPORT_SYMBOL(KFREE);
 EXPORT_SYMBOL(VPU_mem_usage);
 EXPORT_SYMBOL(VPU_get_alloc_count);
-
+EXPORT_SYMBOL(VPU_memtrace_cleanup);

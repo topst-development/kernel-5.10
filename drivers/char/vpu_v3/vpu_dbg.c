@@ -1,11 +1,12 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 #include "vpu_dbg.h"
+#include "vpu_memtrace.h"
 
 
 /**
@@ -21,7 +22,6 @@ enum vpu_fw_crash_dump_type {
 
 unsigned int vpu_prt_mode = (unsigned int)VPU_PRT_SINCE_SET_DBG;
 unsigned int vdbg_mask = (unsigned int)VPU_DBG_ERROR;
-unsigned int vpu_memtrace_enable = (unsigned int)INITIAL_ZERO;
 unsigned int vpu_lib_dbg_param = (unsigned int)INITIAL_ZERO;
 
 module_param_named(use_prtk, vpu_prt_mode, uint, 0644);
@@ -30,24 +30,22 @@ MODULE_PARM_DESC(use_prtk, "use always debug print mode (default: disabled(=0))"
 module_param_named(debug_mask, vdbg_mask, uint, 0644);
 MODULE_PARM_DESC(debug_mask, "debug output mask");
 
-module_param_named(memtrace_enable, vpu_memtrace_enable, uint, 0644);
-MODULE_PARM_DESC(memtrace_enable, "enable(1)/disable(0) memtrace (default 0)");
-
 module_param_named(vdbg_lib, vpu_lib_dbg_param, uint, 0x1A4); //0644
 MODULE_PARM_DESC(vdbg_lib, "debug vpu-core-library");
 
-void vpu_dbg_get_info(int *type, int *mask)
+unsigned int vpu_dbg_get_type(void)
 {
-	if (type != NULL) {
-		*type = vpu_prt_mode;
-	}
-
-	if (mask != NULL) {
-		*mask = vdbg_mask;
-	}
+	return vpu_prt_mode;
 }
 
-EXPORT_SYMBOL(vpu_dbg_get_info);
+EXPORT_SYMBOL(vpu_dbg_get_type);
+
+unsigned int vpu_dbg_get_mask(void)
+{
+	return vdbg_mask;
+}
+
+EXPORT_SYMBOL(vpu_dbg_get_mask);
 
 static inline bool vpu_have_debug_mask(enum vdbg_mask_type dbg_mask)
 {
@@ -91,12 +89,6 @@ void V_DEBUG(enum vdbg_mask_type dbg_mask, const char *fn, int ln, const char *f
 }
 
 EXPORT_SYMBOL(V_DEBUG);
-
-int get_memtrace_enable(void)
-{
-	return vpu_memtrace_enable;
-}
-EXPORT_SYMBOL(get_memtrace_enable);
 
 void vpu_printk(const char *fmt, ...)
 {

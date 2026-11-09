@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef VPU_MGR_H
 #define VPU_MGR_H
@@ -74,6 +74,12 @@ typedef struct vpu_ip_module_t {
 	 *        There are two modes: ring buffer and linear buffer.
 	 */
 	enum vpu_bs_buffer_mode buffer_mode;
+
+	/**
+	 * @brief Output mode for the VPU IP (linear or compressed).
+	 *        See enum vpu_output_mode.
+	 */
+	enum vpu_output_mode output_mode;
 
 	/**
 	 * @brief Internal handler timeout in milliseconds.
@@ -194,7 +200,6 @@ typedef struct vpu_mgr_t {
 	//IRQ number and IP base
 	unsigned int irq;
 	void __iomem *base_addr;
-	//int check_interrupt_detection; // why ?
 
 	//there are two ways to access driver information in vpu mgr,
 	//one is by accessing a static array using the driver's ID,
@@ -239,6 +244,8 @@ typedef struct vpu_mgr_t {
 	unsigned int pending_drv_id; //decode driver id or INVALID_DRV_ID
 	unsigned int enable_avoid_pending; //enable or disable
 	unsigned long field_processed_timestamp; //jiffies, the moment when one field is processed
+	/* Early pending candidate for C7 DEC in ringbuffer/field-detect window (before enable_avoid_pending). */
+	unsigned int c7_pending_dec_drv_id; //C7 decode driver id or INVALID_DRV_ID
 #endif
 
 } vpu_mgr_t;
@@ -330,6 +337,12 @@ void vmgr_decode_pre_flush(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv_info);
 int vmgr_register(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv_info);
 
 int vmgr_deregister(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv_info);
+
+#if defined(ENABLE_INTERLACE_DELAY_PROCESS)
+void vmgr_mgr_refresh_interlace_avoid_pending(vpu_mgr_t *mgr_ctx);
+#endif
+
+int vmgr_wait_drv_cmd_idle(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv_info, int timeout_ms);
 
 
 //each IP's module behavior

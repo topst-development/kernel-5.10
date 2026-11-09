@@ -1,14 +1,16 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 
 #if DEFINED_CONFIG_VDEC
 
 #include "vpu_rm.h"
+#include "vpu_mem.h"
+#include "vpu_memtrace.h"
 #include "vpu_dec.h"
 #include "vpu_mgr_context.h"
 #include "vpu_mgr_common.h"
@@ -122,7 +124,7 @@ static int vdec_add_list(vpu_dec_drv_t *vdata, enum vpu_cmd_type cmd, void *args
 
 		ret = vmgr_list_manager_add(vdata->mgr_ctx, node);
 	} else {
-		V_DBG(VPU_DBG_ERROR, "dec-id:%u, cmd node allocation failed!", vdata->info.drv_id);
+		err_vdec("dec-id:%u, cmd node allocation failed!", vdata->info.drv_id);
 		ret = (int)-ENOMEM;
 	}
 
@@ -174,7 +176,6 @@ static int vdec_cmd_put(vpu_dec_drv_t *vdata, enum vpu_cmd_type cmd, void *arg, 
 	return ret;
 }
 
-//FIXME : add copySize to cmd_result member variable
 static vpu_cmd_t *vdec_cmd_get_result(vpu_dec_drv_t *vdata, size_t copySize, enum vpu_cmd_type match_cmd_type)
 {
 	vpu_cmd_t *cmd_result = NULL;
@@ -183,18 +184,23 @@ static vpu_cmd_t *vdec_cmd_get_result(vpu_dec_drv_t *vdata, size_t copySize, enu
 	if (cmd_result != NULL) {
 		//unmatched command
 		if (cmd_result->cmd_type != match_cmd_type) {
-			V_DBG(VPU_DBG_ERROR, "dec_id:%u, unmatched cmd, result_type:(%s)%d, match_type:(%s)%d", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), cmd_result->cmd_type, vmgr_cmd_name(match_cmd_type), match_cmd_type);
+			err_vdec("dec_id:%u, unmatched cmd, result_type:(%s)%d, match_type:(%s)%d", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), cmd_result->cmd_type, vmgr_cmd_name(match_cmd_type), match_cmd_type);
+
+			VPU_free(cmd_result->args);
+			cmd_result->args = NULL;
+			VPU_free(cmd_result);
+			cmd_result = NULL;
 		} else {
 			if (cmd_result->args != NULL) {
 				//set result
 				*((enum vpu_return_code *)cmd_result->args) = cmd_result->result;
-				if (cmd_result->result != VPU_RETCODE_SUCCESS && cmd_result->result != RETCODE_FRAME_NOT_COMPLETE) {
-					V_DBG(VPU_DBG_ERROR, "dec_id:%u,  cmd:%s, result:%s (%d)", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), vmgr_get_return_name(cmd_result->result), cmd_result->result);
+				if ((cmd_result->result != VPU_RETCODE_SUCCESS) && (cmd_result->result != VPU_RETCODE_INFO_INSUFFICIENT_DATA) && (cmd_result->result != VPU_RETCODE_CODEC_FINISH)) {
+					dlog_vdec("dec_id:%u,  cmd:%s, result:%s (%d)", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), vmgr_get_return_name(cmd_result->result), cmd_result->result);
 				}
 			}
 		}
 	} else {
-		V_DBG(VPU_DBG_ERROR, "dec_id:%u,  error, no result for %s(%d)", vdata->info.drv_id, vmgr_cmd_name(match_cmd_type), match_cmd_type);
+		err_vdec("dec_id:%u,  error, no result for %s(%d)", vdata->info.drv_id, vmgr_cmd_name(match_cmd_type), match_cmd_type);
 	}
 
 	return cmd_result;
@@ -204,12 +210,17 @@ static int vdec_cmd_result_to_user(vpu_dec_drv_t *vdata, void *arg, vpu_cmd_t *c
 {
 	int ret = 0;
 
-	if (vdec_is_from_kernel(vdata) == true) {
-		vetc_memcpy(arg, cmd_result->args, copySize, 0);
+	if (ksize(cmd_result->args) < copySize) {
+		err_vdec("dec_id:%u, buffer size mismatch! actual:%zu, expected:%zu", vdata->info.drv_id, ksize(cmd_result->args), copySize);
+		ret = -EINVAL;
 	} else {
-		if (copy_to_user(arg, cmd_result->args, copySize) != 0U) {
-			ret = (int)-EFAULT;
-			V_DBG(VPU_DBG_ERROR, "dec_id:%u, , error copy to user", vdata->info.drv_id);
+		if (vdec_is_from_kernel(vdata) == true) {
+			vetc_memcpy(arg, cmd_result->args, copySize, 0);
+		} else {
+			if (copy_to_user(arg, cmd_result->args, copySize) != 0U) {
+				ret = (int)-EFAULT;
+				err_vdec("dec_id:%u, error copy to user", vdata->info.drv_id);
+			}
 		}
 	}
 
@@ -339,7 +350,7 @@ long vdec_poll_2(struct file *filp, int timeout_ms)
 		}
 	}
 
-	//V_DBG(VPU_DBG_ERROR, "## poll time out, drv_id:%d", vdata->info.drv_id);
+	//err_vdec("## poll time out, drv_id:%d", vdata->info.drv_id);
 	return ret;
 }
 
@@ -364,16 +375,22 @@ static int vdec_deinit(vpu_dec_drv_t *vdata)
 {
 	dlog_vdec("dec_id:%u, clear instance, pmap type:%s(%d)", vdata->info.drv_id, vmgr_get_pmap_name(vdata->info.pmap_type), vdata->info.pmap_type);
 
-	(void)vmem_proc_free_memory((vputype)vdata->info.pmap_type);
-
-	vmem_clear_instance(vdata->info.pmap_type);
-
 	if (vdata->mgr_ctx != NULL) {
+		(void)vmgr_wait_drv_cmd_idle(vdata->mgr_ctx, &vdata->info, 10000);
+
 		(void)vdec_force_close(vdata);
+
+		(void)vmem_proc_free_memory((vputype)vdata->info.pmap_type);
+
+		vmem_clear_instance(vdata->info.pmap_type);
 
 		(void)vmgr_deregister(vdata->mgr_ctx, &vdata->info);
 	} else {
 		err_vdec("dec_id:%u the decoder was not initialized!", vdata->info.drv_id);
+
+		(void)vmem_proc_free_memory((vputype)vdata->info.pmap_type);
+
+		vmem_clear_instance(vdata->info.pmap_type);
 	}
 
 	return 0;
@@ -395,11 +412,12 @@ static enum vpu_pmap_type vdec_assign_pmap_type(vpu_dec_drv_t *vdata, vdec_v3_in
 			err_vdec("dec_id:%u, forced_pmap_idx:%d, already in-use index", vdata->info.drv_id, init_in->forced_pmap_idx);
 			pmap_type = VPU_PMAP_MAX;
 		} else if (inUse == 0) {
-			pmap_type = vmem_set_instance(pmap_type);
-			if ((pmap_type < 0)) {
-				err_vdec("dec_id:%u, fail to set forced_pmap_idx:%d, ret:%d", vdata->info.drv_id, init_in->forced_pmap_idx, pmap_type);
+			int ret = vmem_set_instance(pmap_type);
+			if (ret < 0) {
+				err_vdec("dec_id:%u, fail to set forced_pmap_idx:%d, ret:%d", vdata->info.drv_id, init_in->forced_pmap_idx, ret);
 				pmap_type = VPU_PMAP_MAX;
 			} else {
+				pmap_type = (enum vpu_pmap_type)ret;
 				if (init_in->forced_pmap_idx != pmap_type) {
 					err_vdec("dec_id:%u, fail to set forced_pmap_idx:%d, get pmap_type:%d", vdata->info.drv_id, init_in->forced_pmap_idx, pmap_type);
 					pmap_type = VPU_PMAP_MAX;
@@ -513,6 +531,8 @@ static int vdec_v3_proc_capability(vpu_dec_drv_t *vdata, void *arg)
 	if (vpu_capability != NULL) {
 		int max_count = 0;
 		int avail_count = 0;
+		unsigned int opened_count = 0U;
+		unsigned int decoder_idx;
 
 		vetc_memset(vpu_capability, 0x00, sizeof(vpu_capability_t), 0);
 		(void)vmgr_get_capability(VPU_OP_TYPE_DEC, vpu_capability);
@@ -522,7 +542,18 @@ static int vdec_v3_proc_capability(vpu_dec_drv_t *vdata, void *arg)
 		vpu_capability->max_supported_instance = max_count;
 		vpu_capability->available_instance = avail_count;
 
+		vetc_mutex_lock(&vdata->dec_shared->shared_mutex);
+		for (decoder_idx = 0U; decoder_idx < VPU_DRV_ID_MAX; decoder_idx++) {
+			if (decoder_map[decoder_idx] == true) {
+				opened_count++;
+			}
+		}
+		vpu_capability->opened_drv = opened_count;
+		vetc_mutex_unlock(&vdata->dec_shared->shared_mutex);
+
 		vpu_capability->drv_id = vdata->info.drv_id;
+
+		dlog_vdec("dec_id:%u, max_supported_instance:%d, available_instance:%d, opened_drv:%d", vdata->info.drv_id, max_count, avail_count, opened_count);
 
 		if (vdec_is_from_kernel(vdata) == true) {
 			vetc_memcpy(arg, vpu_capability, sizeof(vpu_capability_t), 0);
@@ -555,26 +586,58 @@ static int vdec_v3_proc_init(vpu_dec_drv_t *vdata, void *arg)
 		vdec_v3_init_in_t *init_in = &dec_init->input;
 
 		vdata->info.codec_id = init_in->codec_id;
-		vdata->info.pmap_type = vdec_assign_pmap_type(vdata, init_in);
-		dlog_vdec("dec_id:%u, map_type:%s", vdata->info.drv_id, vmgr_get_pmap_name((const int)vdata->info.pmap_type));
+		if ((vdata->info.codec_id > 0) && (vdata->info.codec_id < VCODEC_ID_MAX)) {
+			vdata->info.pmap_type = vdec_assign_pmap_type(vdata, init_in);
+			dlog_vdec("dec_id:%u, map_type:%s", vdata->info.drv_id, vmgr_get_pmap_name((const int)vdata->info.pmap_type));
 
-		if (vdata->info.pmap_type < VPU_PMAP_MAX) {
-			int force_index = -1;
-			if ((init_in->enable_force_vpu_ip == 1) && (init_in->force_vpu_ip_index >= 0)) {
-				force_index = init_in->force_vpu_ip_index;
+			if (vdata->info.pmap_type < VPU_PMAP_MAX) {
+				int force_index = -1;
+				if ((init_in->enable_force_vpu_ip == 1U) && (init_in->force_vpu_ip_index >= 0)) {
+					force_index = init_in->force_vpu_ip_index;
+				}
+
+				ret = vdec_register_info(vdata, force_index);
 			}
 
-			ret = vdec_register_info(vdata, force_index);
-		}
+			if (ret == 0) {
+				//save init info
+				vetc_memcpy(&vdata->info.dec_init_info, init_in, sizeof(vdec_v3_init_in_t), 0);
 
-		if (ret == 0) {
-			//save init info
-			vetc_memcpy(&vdata->info.dec_init_info, init_in, sizeof(vdec_v3_init_in_t), 0);
+				if ((init_in->enable_dma_buf_id == 1U) && (init_in->enable_external_bitstream_buffer == 1U) && (init_in->external_bitstream_buf_dma_id > 0)) {
+					struct device *dev;
+					int mem_ret;
+					VPU_PhyMemInfo_t phy_info;
 
-			ret = vdec_add_list(vdata, VPU_CMD_DEC_INIT, pArg);
+					dev = &vdata->mgr_ctx->pdev->dev;
+					mem_ret = 0;
+					vetc_memset(&phy_info, 0x00, sizeof(VPU_PhyMemInfo_t), 0);
+					phy_info.fd = init_in->external_bitstream_buf_dma_id;
+					mem_ret = tcc_mem_dma_buf_to_pmap(dev, &phy_info);
+					if (mem_ret == 0) {
+						init_in->external_bitstream_buf_addr[VPU_PA] = phy_info.phys;
+						dlog_vdec("dec_id:%u, external_bitstream_buf_dma_id:%d, phys:0x%llx, size:0x%zx",
+							    vdata->info.drv_id, init_in->external_bitstream_buf_dma_id,
+							    (unsigned long long)init_in->external_bitstream_buf_addr[VPU_PA], phy_info.size);
+					} else {
+						err_vdec("dec_id:%u, Failed to convert external_bitstream_buf_dma_id:%d to pmap, ret=%d",
+							 vdata->info.drv_id, init_in->external_bitstream_buf_dma_id, mem_ret);
+						ret = -1;
+					}
+				}
+
+				if (ret == 0) {
+					ret = vdec_add_list(vdata, VPU_CMD_DEC_INIT, pArg);
+				} else {
+					VPU_free(pArg);
+					pArg = NULL;
+				}
+			} else {
+				VPU_free(pArg);
+				pArg = NULL;
+			}
 		} else {
-			VPU_free(pArg);
-			pArg = NULL;
+			err_vdec("dec_id:%u, invalid codec_id:%u", vdata->info.drv_id, vdata->info.codec_id);
+			ret = -EINVAL;
 		}
 	}
 
@@ -584,8 +647,44 @@ static int vdec_v3_proc_init(vpu_dec_drv_t *vdata, void *arg)
 static int vdec_v3_proc_init_result(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	vpu_cmd_t *cmd_result = NULL;
 
-	ret = vdec_cmd_get_user_result(vdata, arg, sizeof(vdec_v3_init_t), VPU_CMD_DEC_INIT);
+	cmd_result = vdec_cmd_get_result(vdata, sizeof(vdec_v3_init_t), VPU_CMD_DEC_INIT);
+	if (cmd_result != NULL) {
+		if (vdata->info.dec_init_info.enable_dma_buf_id == 1) {
+			vdec_v3_init_t *cmd_init = cmd_result->args;
+			vdec_v3_init_out_t *cmd_init_out = &cmd_init->output;
+			VPU_PhyMemInfo_t mem_info;
+
+			mem_info.phys = (unsigned long)cmd_init_out->next_bitstream_buf_addr[VPU_PA];
+			mem_info.size = VPU_ALIGN_UP(cmd_init_out->next_bitstream_buf_size, 4096);
+
+			cmd_init_out->next_bitstream_buf_dma_id = -1;
+
+			if (mem_info.size != 0) {
+				ret = tcc_mem_create_dma_buf(&mem_info);
+				if (ret == 0) {
+					cmd_init_out->next_bitstream_buf_dma_id = mem_info.fd;
+				}
+			}
+
+			mem_info.phys = (unsigned long)cmd_init_out->userdata_buf_addr[VPU_PA];
+			mem_info.size = VPU_ALIGN_UP(cmd_init_out->userdata_buf_size, 4096);
+
+			cmd_init_out->userdata_buf_dma_id = -1;
+
+			if (mem_info.size != 0) {
+				ret = tcc_mem_create_dma_buf(&mem_info);
+				if (ret == 0) {
+					cmd_init_out->userdata_buf_dma_id = mem_info.fd;
+				}
+			}
+		}
+
+		ret = vdec_cmd_result_to_user(vdata, arg, cmd_result, sizeof(vdec_v3_init_t));
+	} else {
+		ret = -EAGAIN;
+	}
 
 	return ret;
 }
@@ -594,10 +693,49 @@ static int vdec_v3_proc_seqheader(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
 	size_t copySize = 0;
+	void *pArg = NULL;
 
 	copySize = sizeof(vdec_v3_seqheader_t);
 
-	ret = vdec_cmd_put(vdata, VPU_CMD_DEC_SEQ_HEADER, arg, copySize);
+	pArg = vdec_cmd_alloc_copy(vdata, arg, copySize);
+	if (pArg != NULL) {
+		vdec_v3_seqheader_t *seqheader = (vdec_v3_seqheader_t *)pArg;
+		vdec_v3_seqheader_in_t *seqheader_in = &seqheader->input;
+
+		// Convert DMA-BUF ID to physical address if enabled
+		if ((vdata->info.dec_init_info.enable_dma_buf_id == 1U) && (seqheader_in->bitstream_buf_dma_id > 0)) {
+			struct device *dev;
+			int mem_ret;
+			VPU_PhyMemInfo_t phy_info;
+
+			dev = &vdata->mgr_ctx->pdev->dev;
+			vetc_memset(&phy_info, 0x00, sizeof(VPU_PhyMemInfo_t), 0);
+			phy_info.fd = seqheader_in->bitstream_buf_dma_id;
+			mem_ret = tcc_mem_dma_buf_to_pmap(dev, &phy_info);
+
+			if (mem_ret == 0) {
+				seqheader_in->bitstream_addr[VPU_PA] = phy_info.phys;
+				seqheader_in->bitstream_addr[VPU_KVA] = 0;
+				detail_vdec("dec_id:%u, bitstream_buf_dma_id:%d -> phys:0x%llx/0x%llx, buffer size:0x%zx, write size:%u(0x%x)",
+					vdata->info.drv_id, seqheader_in->bitstream_buf_dma_id,
+					(unsigned long long)seqheader_in->bitstream_addr[VPU_PA],
+					(unsigned long long)seqheader_in->bitstream_addr[VPU_KVA], phy_info.size, seqheader_in->bitstream_size, seqheader_in->bitstream_size);
+			} else {
+				err_vdec("dec_id:%u, Failed to convert bitstream_buf_dma_id:%d, ret=%d",
+					vdata->info.drv_id, seqheader_in->bitstream_buf_dma_id, mem_ret);
+				ret = -1;
+			}
+		}
+
+		if (ret == 0) {
+			ret = vdec_add_list(vdata, VPU_CMD_DEC_SEQ_HEADER, pArg);
+		} else {
+			VPU_free(pArg);
+			pArg = NULL;
+		}
+	} else {
+		ret = -1;
+	}
 
 	return ret;
 }
@@ -605,9 +743,51 @@ static int vdec_v3_proc_seqheader(vpu_dec_drv_t *vdata, void *arg)
 static int vdec_v3_proc_seqheader_result(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	vpu_cmd_t *cmd_result = NULL;
 
-	ret = vdec_cmd_get_user_result(vdata, arg, sizeof(vdec_v3_seqheader_t), VPU_CMD_DEC_SEQ_HEADER);
+	cmd_result = vdec_cmd_get_result(vdata, sizeof(vdec_v3_seqheader_t), VPU_CMD_DEC_SEQ_HEADER);
+	if (cmd_result != NULL) {
+		if (vdata->info.dec_init_info.enable_dma_buf_id == 1) {
+			vdec_v3_seqheader_t *cmd_seqheader = cmd_result->args;
+			vdec_v3_seqheader_out_t *cmd_seqheader_out = &cmd_seqheader->output;
+			VPU_PhyMemInfo_t mem_info;
 
+			mem_info.phys = (unsigned long)cmd_seqheader_out->next_bitstream_buf_addr[VPU_PA];
+			mem_info.size = VPU_ALIGN_UP(cmd_seqheader_out->next_bitstream_buf_size, 4096);
+
+			cmd_seqheader_out->next_bitstream_buf_dma_id = -1;
+			cmd_seqheader_out->next_bitstream_buf_offset = 0;
+
+			if (mem_info.size != 0) {
+				ret = tcc_mem_create_dma_buf(&mem_info);
+				if (ret == 0) {
+					cmd_seqheader_out->next_bitstream_buf_dma_id = mem_info.fd;
+
+					// Calculate offset from base buffer address
+					if (vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA] != 0) {
+						if (cmd_seqheader_out->next_bitstream_buf_addr[VPU_PA] >= vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA]) {
+							cmd_seqheader_out->next_bitstream_buf_offset =
+								(unsigned int)(cmd_seqheader_out->next_bitstream_buf_addr[VPU_PA] - vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA]);
+						} else {
+							cmd_seqheader_out->next_bitstream_buf_offset = 0;
+						}
+						detail_vdec("dec_id:%u, seqheader offset:0x%x, base_pa:0x%llx, next_pa:0x%llx, dma_id:%d, size:0x%lx",
+							vdata->info.drv_id, cmd_seqheader_out->next_bitstream_buf_offset,
+							(unsigned long long)vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA],
+							(unsigned long long)cmd_seqheader_out->next_bitstream_buf_addr[VPU_PA],
+							cmd_seqheader_out->next_bitstream_buf_dma_id, mem_info.size);
+					} else {
+						detail_vdec("dec_id:%u, seqheader next_bitstream_buf_dma_id:%d, phys:0x%lx, size:0x%lx",
+							vdata->info.drv_id, cmd_seqheader_out->next_bitstream_buf_dma_id, mem_info.phys, mem_info.size);
+					}
+				}
+			}
+		}
+
+		ret = vdec_cmd_result_to_user(vdata, arg, cmd_result, sizeof(vdec_v3_seqheader_t));
+	} else {
+		ret = -EAGAIN;
+	}
 	return ret;
 }
 
@@ -615,19 +795,457 @@ static int vdec_v3_proc_decode(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
 	size_t copySize = 0;
+	void *pArg = NULL;
 
 	copySize = sizeof(vdec_v3_decode_t);
 
-	ret = vdec_cmd_put(vdata, VPU_CMD_DEC_DECODE, arg, copySize);
+	pArg = vdec_cmd_alloc_copy(vdata, arg, copySize);
+	if (pArg != NULL) {
+		vdec_v3_decode_t *decode = (vdec_v3_decode_t *)pArg;
+		vdec_v3_decode_in_t *decode_in = &decode->input;
 
+		// Convert DMA-BUF IDs to physical addresses if enabled
+		if (vdata->info.dec_init_info.enable_dma_buf_id == 1U) {
+			struct device *dev;
+			int mem_ret;
+			VPU_PhyMemInfo_t phy_info;
+
+			dev = &vdata->mgr_ctx->pdev->dev;
+
+			// Convert primary bitstream DMA-BUF ID
+			if (decode_in->bitstream_dma_id > 0) {
+				vetc_memset(&phy_info, 0x00, sizeof(VPU_PhyMemInfo_t), 0);
+				phy_info.fd = decode_in->bitstream_dma_id;
+				mem_ret = tcc_mem_dma_buf_to_pmap(dev, &phy_info);
+
+				if (mem_ret == 0) {
+					decode_in->bitstream_addr[VPU_PA] = phy_info.phys;
+					decode_in->bitstream_addr[VPU_KVA] = 0;
+
+					detail_vdec("dec_id:%u, bitstream_dma_id:%d -> phys:0x%llx/0x%llx, buffer size:0x%zx, write size:%u(0x%x)",
+						vdata->info.drv_id, decode_in->bitstream_dma_id,
+						(unsigned long long)decode_in->bitstream_addr[VPU_PA],
+						(unsigned long long)decode_in->bitstream_addr[VPU_KVA], phy_info.size, decode_in->bitstream_size, decode_in->bitstream_size);
+				} else {
+					err_vdec("dec_id:%u, Failed to convert bitstream_dma_id:%d, ret=%d",
+						vdata->info.drv_id, decode_in->bitstream_dma_id, mem_ret);
+					ret = -1;
+				}
+			}
+
+			// Convert secondary bitstream DMA-BUF ID
+			if ((ret == 0) && (decode_in->bitstream_dma_id_2 > 0)) {
+				vetc_memset(&phy_info, 0x00, sizeof(VPU_PhyMemInfo_t), 0);
+				phy_info.fd = decode_in->bitstream_dma_id_2;
+				mem_ret = tcc_mem_dma_buf_to_pmap(dev, &phy_info);
+
+				if (mem_ret == 0) {
+					decode_in->bitstream_addr_2[VPU_PA] = phy_info.phys;
+					decode_in->bitstream_addr_2[VPU_KVA] = 0;
+					detail_vdec("dec_id:%u, bitstream_dma_id_2:%d -> phys:0x%llx/0x%llx, buffer size:0x%zx, write size:%u(0x%x)",
+						vdata->info.drv_id, decode_in->bitstream_dma_id_2,
+						(unsigned long long)decode_in->bitstream_addr_2[VPU_PA],
+						(unsigned long long)decode_in->bitstream_addr_2[VPU_KVA], phy_info.size, decode_in->bitstream_size_2, decode_in->bitstream_size_2);
+				} else {
+					err_vdec("dec_id:%u, Failed to convert bitstream_dma_id_2:%d, ret=%d",
+						vdata->info.drv_id, decode_in->bitstream_dma_id_2, mem_ret);
+					ret = -1;
+				}
+			}
+		}
+
+		if (ret == 0) {
+			ret = vdec_add_list(vdata, VPU_CMD_DEC_DECODE, pArg);
+		} else {
+			VPU_free(pArg);
+			pArg = NULL;
+		}
+	} else {
+		ret = -1;
+	}
+
+	return ret;
+}
+
+// Helper function to create DMA-BUF for a single plane
+static int create_plane_dma_buf(vpu_dec_drv_t *vdata,
+				vdec_v3_decode_out_t *dec_output,
+				enum vpu_component comp_idx,
+				unsigned long size,
+				const char *plane_name)
+{
+	VPU_PhyMemInfo_t mem_info;
+	int ret = 0;
+
+	vetc_memset(&mem_info, 0x00, sizeof(VPU_PhyMemInfo_t), 0);
+	mem_info.phys = (unsigned long)dec_output->display_out[VPU_PA][comp_idx];
+	mem_info.size = VPU_ALIGN_UP(size, 4096);
+
+	if ((mem_info.size != 0) && (mem_info.phys != 0)) {
+		ret = tcc_mem_create_dma_buf(&mem_info);
+		detail_vdec("dec_id:%u, %s plane create_dma_buf: ret=%d, fd=%d",
+			    vdata->info.drv_id, plane_name, ret, mem_info.fd);
+		if (ret == 0) {
+			dec_output->display_out_dma_id[comp_idx] = mem_info.fd;
+		}
+	} else {
+		detail_vdec("dec_id:%u, %s plane skipped: size=%lu, phys=0x%lx",
+			    vdata->info.drv_id, plane_name, mem_info.size, mem_info.phys);
+		ret = 0;  // Not an error, just skip
+	}
+
+	return ret;
+}
+
+static int vdec_v3_proc_mapconv_dma_buf_id(vpu_dec_drv_t *vdata, vdec_v3_decode_out_t *dec_output)
+{
+	vdec_v3_mapconv_info_t *mapconv_info = &dec_output->out_info.disp_map_conv_info;
+	VPU_PhyMemInfo_t mem_info;
+	unsigned long compressed_y_size = 0UL;
+	unsigned long compressed_cb_size = 0UL;
+	unsigned long fbc_y_table_size = 0UL;
+	unsigned long fbc_c_table_size = 0UL;
+	unsigned long total_size = 0UL;
+	unsigned long current_offset = 0UL;
+	int ret = 0;
+
+	// Get compressed buffer sizes from mapconv_info
+	fbc_y_table_size = (unsigned long)mapconv_info->compression_table_luma_size;
+	fbc_c_table_size = (unsigned long)mapconv_info->compression_table_chroma_size;
+
+	// Calculate compressed Y/Cb buffer sizes
+	// Compressed Y: from compressed_y PA to fbc_y_offset PA
+	if (mapconv_info->fbc_y_offset_addr[VPU_PA] > mapconv_info->compressed_y[VPU_PA]) {
+		compressed_y_size = (unsigned long)(mapconv_info->fbc_y_offset_addr[VPU_PA] - mapconv_info->compressed_y[VPU_PA]);
+	}
+
+	// Compressed Cb: from compressed_cb PA to fbc_c_offset PA
+	if (mapconv_info->fbc_c_offset_addr[VPU_PA] > mapconv_info->compressed_cb[VPU_PA]) {
+		compressed_cb_size = (unsigned long)(mapconv_info->fbc_c_offset_addr[VPU_PA] - mapconv_info->compressed_cb[VPU_PA]);
+	}
+
+	// Calculate total size (aligned to 4K for each component)
+	total_size = VPU_ALIGN_UP(compressed_y_size, 4096) +
+				VPU_ALIGN_UP(compressed_cb_size, 4096) +
+				VPU_ALIGN_UP(fbc_y_table_size, 4096) +
+				VPU_ALIGN_UP(fbc_c_table_size, 4096);
+
+	detail_vdec("dec_id:%u, MAPCONV sizes - Y:%lu, Cb:%lu, FBC_Y_tbl:%lu, FBC_C_tbl:%lu, total:%lu",
+		vdata->info.drv_id, compressed_y_size, compressed_cb_size,
+		fbc_y_table_size, fbc_c_table_size, total_size);
+
+	// Initialize mapconv DMA-BUF ID
+	mapconv_info->mapconv_dma_id = -1;
+	mapconv_info->dmabuff_offset_info[0] = 0;
+	mapconv_info->dmabuff_offset_info[1] = 0;
+	mapconv_info->dmabuff_offset_info[2] = 0;
+	mapconv_info->dmabuff_offset_info[3] = 0;
+
+	if (total_size > 0 && mapconv_info->compressed_y[VPU_PA] != 0) {
+		// Create single DMA-BUF for all mapconv buffers
+		mem_info.phys = (unsigned long)mapconv_info->compressed_y[VPU_PA];
+		mem_info.size = total_size;
+
+		ret = tcc_mem_create_dma_buf(&mem_info);
+		detail_vdec("dec_id:%u, MAPCONV create_dma_buf: ret=%d, fd=%d, phys=0x%lx, size=%lu",
+			vdata->info.drv_id, ret, mem_info.fd, mem_info.phys, mem_info.size);
+
+		if (ret == 0) {
+			mapconv_info->mapconv_dma_id = mem_info.fd;
+
+			// Calculate offsets for each buffer
+			// [0]: compressed_y offset (always 0, base address)
+			mapconv_info->dmabuff_offset_info[0] = 0;
+			current_offset += VPU_ALIGN_UP(compressed_y_size, 4096);
+
+			// [1]: compressed_cb offset
+			mapconv_info->dmabuff_offset_info[1] = (unsigned int)current_offset;
+			current_offset += VPU_ALIGN_UP(compressed_cb_size, 4096);
+
+			// [2]: fbc_y_offset_addr offset
+			mapconv_info->dmabuff_offset_info[2] = (unsigned int)current_offset;
+			current_offset += VPU_ALIGN_UP(fbc_y_table_size, 4096);
+
+			// [3]: fbc_c_offset_addr offset
+			mapconv_info->dmabuff_offset_info[3] = (unsigned int)current_offset;
+
+			detail_vdec("dec_id:%u, MAPCONV offsets - Y:0x%x, Cb:0x%x, FBC_Y_tbl:0x%x, FBC_C_tbl:0x%x",
+				vdata->info.drv_id,
+				mapconv_info->dmabuff_offset_info[0],
+				mapconv_info->dmabuff_offset_info[1],
+				mapconv_info->dmabuff_offset_info[2],
+				mapconv_info->dmabuff_offset_info[3]);
+		}
+	} else {
+		detail_vdec("dec_id:%u, MAPCONV skipped: total_size=%lu, compressed_y_pa=0x%llx",
+			vdata->info.drv_id, total_size, mapconv_info->compressed_y[VPU_PA]);
+		ret = -1;
+	}
+
+	return ret;
+}
+
+static int vdec_v3_proc_decode_result_set_dma_buf_id(vpu_dec_drv_t *vdata, vdec_v3_decode_out_t *dec_output)
+{
+	vpu_drv_info_t *drv_info = NULL;
+	vdec_v3_output_info_t *out_info = NULL;
+	VPU_PhyMemInfo_t mem_info;
+
+	int ret = 0;
+	unsigned long y_size = 0UL;
+	unsigned long cb_size = 0UL;
+	unsigned long cr_size = 0UL;
+	bool is_linear_format = false;
+
+	unsigned int y_stride;
+	unsigned int y_height;
+	unsigned int uv_stride;
+	unsigned int uv_height;
+
+	drv_info = &vdata->info;
+	out_info = &dec_output->out_info;
+
+	// Initialize all DMA-BUF IDs to -1
+	dec_output->display_out_dma_id[VPU_COMP_Y] = -1;
+	dec_output->display_out_dma_id[VPU_COMP_U] = -1;
+	dec_output->display_out_dma_id[VPU_COMP_V] = -1;
+
+	if ((drv_info != NULL) && (out_info->display_idx >= 0)) {
+		switch (drv_info->dec_init_info.output_format) {
+		case VPU_OUTPUT_LINEAR_YUV420:
+		case VPU_OUTPUT_LINEAR_10_TO_8_BIT_YUV420:
+			is_linear_format = true;
+			if (drv_info->initial_info.bitdepth == 8) { // 8 bit
+				y_stride = (out_info->dma_buf_align_width > 0) ? out_info->dma_buf_align_width : out_info->display_width;
+				y_height = out_info->display_height;
+
+				uv_stride = y_stride / 2;  // Chroma stride is half of luma stride
+				uv_height = y_height / 2;  // Chroma height is half of luma height
+
+				y_size = (unsigned long)(y_stride * y_height);
+				cb_size = (unsigned long)(uv_stride * uv_height);
+				cr_size = cb_size;
+			} else if (drv_info->initial_info.bitdepth == 10) { // 10 bit
+				y_stride = (out_info->dma_buf_align_width > 0) ? out_info->dma_buf_align_width : out_info->display_width;
+				y_height = out_info->display_height;
+
+				uv_stride = y_stride / 2;
+				uv_height = y_height / 2;
+
+				y_size = (unsigned long)(y_stride * y_height) * 2;
+				cb_size = (unsigned long)(uv_stride * uv_height) * 2;
+				cr_size = cb_size;
+			} else {
+				dlog_vdec("dec_id:%u, YUV420: unsupported bitdepth=%d",
+					vdata->info.drv_id, drv_info->initial_info.bitdepth);
+				ret = -1;
+			}
+		break;
+
+		case VPU_OUTPUT_LINEAR_NV12:
+		case VPU_OUTPUT_LINEAR_10_TO_8_BIT_NV12:
+			is_linear_format = true;
+			if (drv_info->initial_info.bitdepth == 8) {  // 8 bit
+				y_stride = (out_info->dma_buf_align_width > 0) ? out_info->dma_buf_align_width : out_info->display_width;
+				y_height = out_info->display_height;
+
+				uv_stride = y_stride;  // NV12: UV interleaved, same stride as Y
+				uv_height = y_height / 2;  // UV height is half of Y height
+
+				y_size = (unsigned long)(y_stride * y_height);
+				cb_size = (unsigned long)(uv_stride * uv_height);
+				cr_size = 0;
+			} else if (drv_info->initial_info.bitdepth == 10) { // 10 bit
+				y_stride = (out_info->dma_buf_align_width > 0) ? out_info->dma_buf_align_width : out_info->display_width;
+				y_height = out_info->display_height;
+
+				uv_stride = y_stride;
+				uv_height = y_height / 2;
+
+				y_size = (unsigned long)(y_stride * y_height) * 2;
+				cb_size = (unsigned long)(uv_stride * uv_height) * 2;
+				cr_size = 0;
+			} else {
+				dlog_vdec("dec_id:%u, NV12: unsupported bitdepth=%d",
+					vdata->info.drv_id, drv_info->initial_info.bitdepth);
+				ret = -1;
+			}
+		break;
+
+		case VPU_OUTPUT_COMPRESSED_MAPCONV:
+			ret = vdec_v3_proc_mapconv_dma_buf_id(vdata, dec_output);
+		break;
+
+		case VPU_OUTPUT_COMPRESSED_AFBC:
+			dlog_vdec("dec_id:%u, COMPRESSED_AFBC format not supported for DMA-BUF",
+				vdata->info.drv_id);
+			ret = -1;
+		break;
+
+		default:
+			dlog_vdec("dec_id:%u, Unknown output format: %d",
+				vdata->info.drv_id, drv_info->dec_init_info.output_format);
+			ret = -1;
+		break;
+		}
+
+		// Create DMA-BUF for linear YUV formats
+		if ((ret == 0) && is_linear_format) {
+			int y_ret = 0;
+			int cb_ret = 0;
+			int cr_ret = 0;
+
+			// Create Y plane DMA-BUF
+			y_ret = create_plane_dma_buf(vdata, dec_output, VPU_COMP_Y, y_size, "Y");
+
+			// Create Cb plane DMA-BUF (only if Y succeeded)
+			if (y_ret == 0) {
+				cb_ret = create_plane_dma_buf(vdata, dec_output, VPU_COMP_U, cb_size, "Cb");
+			}
+
+			// Create Cr plane DMA-BUF (only if Cb succeeded and cr_size > 0)
+			if ((cb_ret == 0) && (cr_size > 0)) {
+				cr_ret = create_plane_dma_buf(vdata, dec_output, VPU_COMP_V, cr_size, "Cr");
+			} else if (cr_size == 0) {
+				detail_vdec("dec_id:%u, Cr plane not needed (cr_size=0)", vdata->info.drv_id);
+			}
+
+			// Rollback on error
+			if ((y_ret != 0) || (cb_ret != 0) || ((cr_size > 0) && (cr_ret != 0))) {
+				dlog_vdec("dec_id:%u, DMA-BUF creation failed, rolling back (y_ret=%d, cb_ret=%d, cr_ret=%d)",
+					  vdata->info.drv_id, y_ret, cb_ret, cr_ret);
+
+				if (dec_output->display_out_dma_id[VPU_COMP_Y] > 0) {
+					(void)tcc_mem_release_dma_buf(dec_output->display_out_dma_id[VPU_COMP_Y]);
+					dec_output->display_out_dma_id[VPU_COMP_Y] = -1;
+				}
+				if (dec_output->display_out_dma_id[VPU_COMP_U] > 0) {
+					(void)tcc_mem_release_dma_buf(dec_output->display_out_dma_id[VPU_COMP_U]);
+					dec_output->display_out_dma_id[VPU_COMP_U] = -1;
+				}
+				if (dec_output->display_out_dma_id[VPU_COMP_V] > 0) {
+					(void)tcc_mem_release_dma_buf(dec_output->display_out_dma_id[VPU_COMP_V]);
+					dec_output->display_out_dma_id[VPU_COMP_V] = -1;
+				}
+				ret = -1;
+			} else {
+				/* Log DMA-BUF IDs for each component */
+				detail_vdec("dec_id:%u, display_idx:%d, dma_buf_id: Y=%d, Cb=%d, Cr=%d",
+					    vdata->info.drv_id, out_info->display_idx,
+					    dec_output->display_out_dma_id[VPU_COMP_Y],
+					    dec_output->display_out_dma_id[VPU_COMP_U],
+					    dec_output->display_out_dma_id[VPU_COMP_V]);
+				detail_vdec("dec_id:%u, buffer sizes: Y=%lu, Cb=%lu, Cr=%lu, display: %dx%d, align: %dx%d, calculated stride: Y=%u",
+					    vdata->info.drv_id, y_size, cb_size, cr_size,
+					    out_info->display_width, out_info->display_height,
+					    out_info->dma_buf_align_width, out_info->dma_buf_align_height,
+					    (unsigned int)(y_size / ((unsigned long)out_info->display_height > 0 ? out_info->display_height : 1)));
+			}
+		}
+
+		if ((vdata->info.dec_init_info.enable_user_data == 1U) && (dec_output->out_info.userdata_buffer_size > 0)) {
+			mem_info.phys = (unsigned long)dec_output->out_info.userdata_buf_addr[VPU_PA];
+			mem_info.size = dec_output->out_info.userdata_buffer_size;
+
+			ret = tcc_mem_create_dma_buf(&mem_info);
+			if (ret == 0) {
+				dec_output->out_info.userdata_buffer_dma_id = mem_info.fd;
+				detail_vdec("dec_id:%u, userdata_buffer_dma_id:%d, phys:0x%lx, size:0x%lx", vdata->info.drv_id, dec_output->out_info.userdata_buffer_dma_id, mem_info.phys, mem_info.size);
+			} else {
+				detail_vdec("dec_id:%u, Failed to create userdata_buffer_dma_id, ret=%d", vdata->info.drv_id, ret);
+			}
+		}
+	} else {
+		detail_vdec("dec_id:%u, skip DMA-BUF creation: drv_info=%p, display_idx=%d", vdata->info.drv_id, drv_info, (out_info != NULL) ? out_info->display_idx : -999);
+	}
 	return ret;
 }
 
 static int vdec_v3_proc_decode_result(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	vpu_cmd_t *cmd_result = NULL;
 
-	ret = vdec_cmd_get_user_result(vdata, arg, sizeof(vdec_v3_decode_t), VPU_CMD_DEC_DECODE);
+	cmd_result = vdec_cmd_get_result(vdata, sizeof(vdec_v3_decode_t), VPU_CMD_DEC_DECODE);
+	if (cmd_result != NULL) {
+		if (vdata->info.dec_init_info.enable_dma_buf_id == 1) {
+			vdec_v3_decode_t *cmd_decode = cmd_result->args;
+			vdec_v3_decode_out_t *cmd_decode_out = &cmd_decode->output;
+			VPU_PhyMemInfo_t mem_info;
+
+			(void)vdec_v3_proc_decode_result_set_dma_buf_id(vdata, cmd_decode_out);
+
+			mem_info.phys = (unsigned long)cmd_decode_out->next_bitstream_buf_addr[VPU_PA];
+			mem_info.size = VPU_ALIGN_UP(cmd_decode_out->next_bitstream_buf_size, 4096);
+
+			cmd_decode_out->next_bitstream_buf_dma_id = -1;
+			cmd_decode_out->next_bitstream_buf_offset = 0;
+
+			if (mem_info.size != 0) {
+				ret = tcc_mem_create_dma_buf(&mem_info);
+				if (ret == 0) {
+					cmd_decode_out->next_bitstream_buf_dma_id = mem_info.fd;
+
+					// Calculate offset from base buffer address
+					if (vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA] != 0) {
+						if (cmd_decode_out->next_bitstream_buf_addr[VPU_PA] >= vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA]) {
+							cmd_decode_out->next_bitstream_buf_offset =
+								(unsigned int)(cmd_decode_out->next_bitstream_buf_addr[VPU_PA] - vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA]);
+						} else {
+							cmd_decode_out->next_bitstream_buf_offset = 0;
+						}
+						detail_vdec("dec_id:%u, decode offset:0x%x, base_pa:0x%llx, next_pa:0x%llx, dma_id:%d, size:0x%lx",
+							vdata->info.drv_id, cmd_decode_out->next_bitstream_buf_offset,
+							(unsigned long long)vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA],
+							(unsigned long long)cmd_decode_out->next_bitstream_buf_addr[VPU_PA],
+							cmd_decode_out->next_bitstream_buf_dma_id, mem_info.size);
+					} else {
+						detail_vdec("dec_id:%u, next bitstream_buf_dma_id:%d, phys:0x%lx, size:0x%lx", vdata->info.drv_id, cmd_decode_out->next_bitstream_buf_dma_id, mem_info.phys, mem_info.size);
+					}
+				} else {
+					detail_vdec("dec_id:%u, Failed to create next bitstream_buf_dma_id, ret=%d", vdata->info.drv_id, ret);
+				}
+			}
+
+			cmd_decode_out->next_bitstream_buf2_dma_id = -1;
+			cmd_decode_out->next_bitstream_buf2_offset = 0;
+
+			if (cmd_decode_out->next_bitstream_buf2_size > 0) {
+				mem_info.phys = (unsigned long)cmd_decode_out->next_bitstream_buf2_addr[VPU_PA];
+				mem_info.size = VPU_ALIGN_UP(cmd_decode_out->next_bitstream_buf2_size, 4096);
+
+				if (mem_info.size != 0) {
+					ret = tcc_mem_create_dma_buf(&mem_info);
+					if (ret == 0) {
+						cmd_decode_out->next_bitstream_buf2_dma_id = mem_info.fd;
+
+						// Calculate offset from base buffer address for secondary buffer
+						if (vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA] != 0) {
+							if (cmd_decode_out->next_bitstream_buf2_addr[VPU_PA] >= vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA]) {
+								cmd_decode_out->next_bitstream_buf2_offset =
+									(unsigned int)(cmd_decode_out->next_bitstream_buf2_addr[VPU_PA] - vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA]);
+							} else {
+								cmd_decode_out->next_bitstream_buf2_offset = 0;
+							}
+							detail_vdec("dec_id:%u, decode offset2:0x%x, base_pa:0x%llx, next_pa2:0x%llx, dma_id2:%d, size:0x%lx",
+								vdata->info.drv_id, cmd_decode_out->next_bitstream_buf2_offset,
+								(unsigned long long)vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA],
+								(unsigned long long)cmd_decode_out->next_bitstream_buf2_addr[VPU_PA],
+								cmd_decode_out->next_bitstream_buf2_dma_id, mem_info.size);
+						} else {
+							detail_vdec("dec_id:%u, next bitstream_buf2_dma_id:%d, phys:0x%lx, size:0x%lx", vdata->info.drv_id, cmd_decode_out->next_bitstream_buf2_dma_id, mem_info.phys, mem_info.size);
+						}
+					} else {
+						detail_vdec("dec_id:%u, Failed to create next bitstream_buf2_dma_id, ret=%d", vdata->info.drv_id, ret);
+					}
+				}
+			}
+		}
+
+		ret = vdec_cmd_result_to_user(vdata, arg, cmd_result, sizeof(vdec_v3_decode_t));
+	} else {
+		ret = -EAGAIN;
+	}
 
 	return ret;
 }
@@ -647,8 +1265,20 @@ static int vdec_v3_proc_buf_clear(vpu_dec_drv_t *vdata, void *arg)
 static int vdec_v3_proc_buf_clear_result(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	vpu_cmd_t *cmd_result = NULL;
+	cmd_result = vdec_cmd_get_result(vdata, sizeof(vdec_v3_buf_clear_t), VPU_CMD_DEC_BUF_FLAG_CLEAR);
 
-	ret = vdec_cmd_get_user_result(vdata, arg, sizeof(vdec_v3_buf_clear_t), VPU_CMD_DEC_BUF_FLAG_CLEAR);
+	if (cmd_result != NULL) {
+		vdec_v3_buf_clear_t *cmd_buf_clear = NULL;
+		size_t copySize = 0;
+
+		copySize = sizeof(vdec_v3_buf_clear_t);
+		cmd_buf_clear = (vdec_v3_buf_clear_t *)cmd_result->args;
+
+		ret = vdec_cmd_result_to_user(vdata, arg, cmd_result, copySize);
+	} else {
+		ret = -EAGAIN;
+	}
 
 	return ret;
 }
@@ -668,8 +1298,19 @@ static int vdec_v3_proc_drain(vpu_dec_drv_t *vdata, void *arg)
 static int vdec_v3_proc_drain_result(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	vpu_cmd_t *cmd_result = NULL;
 
-	ret = vdec_cmd_get_user_result(vdata, arg, sizeof(vdec_v3_drain_t), VPU_CMD_DEC_DRAIN);
+	cmd_result = vdec_cmd_get_result(vdata, sizeof(vdec_v3_drain_t), VPU_CMD_DEC_DRAIN);
+	if (cmd_result != NULL) {
+		if (vdata->info.dec_init_info.enable_dma_buf_id == 1) {
+			vdec_v3_drain_t *cmd_drain = cmd_result->args;
+			(void)vdec_v3_proc_decode_result_set_dma_buf_id(vdata, &cmd_drain->output);
+		}
+
+		ret = vdec_cmd_result_to_user(vdata, arg, cmd_result, sizeof(vdec_v3_drain_t));
+	} else {
+		ret = -EAGAIN;
+	}
 
 	return ret;
 }
@@ -724,10 +1365,69 @@ static int vdec_v3_proc_reg_framebuffer(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
 	size_t copySize = 0;
+	void *pArg = NULL;
 
 	copySize = sizeof(vdec_v3_reg_framebuffer_t);
 
-	ret = vdec_cmd_put(vdata, VPU_CMD_DEC_REG_USER_FRAME_BUFFER, arg, copySize);
+	pArg = vdec_cmd_alloc_copy(vdata, arg, copySize);
+	if (pArg != NULL) {
+		vdec_v3_reg_framebuffer_t *dec_reg = (vdec_v3_reg_framebuffer_t *)pArg;
+		vdec_v3_reg_framebuffer_in_t *reg_in = &dec_reg->input;
+
+		if (vdata->info.dec_init_info.enable_dma_buf_id == 1U) {
+			struct device *dev;
+			int mem_ret;
+			VPU_PhyMemInfo_t phy_info;
+			unsigned int buf_idx;
+			unsigned int fb_type;
+			unsigned int max_buf_count = (reg_in->frame_buffer_count < VDEC_V3_MAX_REG_BUFFER_COUNT) ?
+				reg_in->frame_buffer_count : VDEC_V3_MAX_REG_BUFFER_COUNT;
+
+			dev = &vdata->mgr_ctx->pdev->dev;
+
+			for (buf_idx = 0; buf_idx < max_buf_count; buf_idx++) {
+
+				// Process only Y, Cb, Cr buffers (not mvcol or other extended buffers)
+				for (fb_type = VPU_FRAMEBUFFER_Y; fb_type <= VPU_FRAMEBUFFER_CR; fb_type++) {
+					vdec_v3_framebuffer_info_t *fb_info = &reg_in->frameBuffer[buf_idx][fb_type];
+
+					if (fb_info->framebuffer_dma_id > 0) {
+						vetc_memset(&phy_info, 0x00, sizeof(VPU_PhyMemInfo_t), 0);
+						phy_info.fd = fb_info->framebuffer_dma_id;
+						mem_ret = tcc_mem_dma_buf_to_pmap(dev, &phy_info);
+
+						if (mem_ret == 0) {
+							fb_info->framebuffer[VPU_PA] = phy_info.phys;
+							detail_vdec("dec_id:%u, frameBuffer[%u][%u] dma_id:%d -> phys:0x%llx, size:0x%zx",
+								vdata->info.drv_id, buf_idx, fb_type,
+								fb_info->framebuffer_dma_id,
+								(unsigned long long)fb_info->framebuffer[VPU_PA],
+								phy_info.size);
+						} else {
+							err_vdec("dec_id:%u, Failed to convert frameBuffer[%u][%u] dma_id:%d, ret=%d",
+								vdata->info.drv_id, buf_idx, fb_type,
+								fb_info->framebuffer_dma_id, mem_ret);
+							ret = -1;
+							break;
+						}
+					}
+				}
+
+				if (ret != 0) {
+					break;
+				}
+			}
+		}
+
+		if (ret == 0) {
+			ret = vdec_add_list(vdata, VPU_CMD_DEC_REG_USER_FRAME_BUFFER, pArg);
+		} else {
+			VPU_free(pArg);
+			pArg = NULL;
+		}
+	} else {
+		ret = -1;
+	}
 
 	return ret;
 }
@@ -746,19 +1446,21 @@ static int vdec_v3_get_next_result(vpu_dec_drv_t *vdata, void *arg)
 {
 	int ret = 0;
 	vpu_cmd_t *cmd_result = NULL;
-	vdec_v3_get_next_result_t next;
+	vdec_v3_get_next_result_t next = {0};
 
 	cmd_result = vmgr_list_manager_show_result(vdata->mgr_ctx, vdata->info.op_type, vdata->info.drv_id);
 	if (cmd_result != NULL) {
+		int array_size = sizeof(vdec_opcode_to_ioctl_map) / sizeof(vdec_opcode_to_ioctl_map[0]);
+
 		next.result = VPU_RETCODE_SUCCESS;
-		if ((cmd_result->cmd_type >= 0) && (cmd_result->cmd_type <= VPU_CMD_DEC_CLOSE)) {
+		if ((cmd_result->cmd_type >= 0) && (cmd_result->cmd_type < array_size)) {
 			next.next_result_cmd = vdec_opcode_to_ioctl_map[cmd_result->cmd_type];
 		} else {
 			next.next_result_cmd = -1;
 		}
 
 		if (next.next_result_cmd < 0) {
-			V_DBG(VPU_DBG_ERROR, "dec_id:%d, mapping failed, result cmd:%s(%d)", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), cmd_result->cmd_type);
+			err_vdec("dec_id:%d, mapping failed, result cmd:%s(%d)", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), cmd_result->cmd_type);
 		}
 
 		next.remain_result = vmgr_list_manager_result_remain(vdata->mgr_ctx, vdata->info.op_type, vdata->info.drv_id);
@@ -1012,6 +1714,25 @@ static int vdec_open(struct inode *pinode, struct file *filp)
 	vpu_drv_shared_t *shared = dev_get_drvdata(misc->parent);
 	vpu_dec_drv_t *vdata = NULL;
 	unsigned int decoder_idx;
+	unsigned int dec_id = VPU_DRV_ID_MAX;
+
+	// Find and reserve available decoder ID before allocation
+	vetc_mutex_lock(&shared->shared_mutex);
+	for (decoder_idx = 0U; decoder_idx < VPU_DRV_ID_MAX; decoder_idx++) {
+		if (decoder_map[decoder_idx] == false) {
+			// Reserve the ID immediately
+			decoder_map[decoder_idx] = true;
+			dec_id = decoder_idx;
+			break;
+		}
+	}
+	vetc_mutex_unlock(&shared->shared_mutex);
+
+	if (dec_id < VPU_DRV_ID_MAX) {
+		dlog_vdec("dec_id:%u, open, alloc cnt:%d", dec_id, VPU_get_alloc_count());
+	} else {
+		dlog_vdec("open (no available id), alloc cnt:%d", VPU_get_alloc_count());
+	}
 
 	vdata = VPU_alloc(sizeof(vpu_dec_drv_t));
 	if (vdata != NULL) {
@@ -1021,15 +1742,10 @@ static int vdec_open(struct inode *pinode, struct file *filp)
 
 		vetc_mutex_lock(&shared->shared_mutex);
 
-		vdata->info.drv_id = VPU_DRV_ID_MAX;
-		for (decoder_idx = 0U; decoder_idx < VPU_DRV_ID_MAX; decoder_idx++) {
-			if (decoder_map[decoder_idx] == false) {
-				//set used
-				decoder_map[decoder_idx] = true;
-				vdata->info.drv_id = decoder_idx;
-				dlog_vdec("dec_id:%u, set used", vdata->info.drv_id);
-				break;
-			}
+		// Use the ID we already found and reserved
+		vdata->info.drv_id = dec_id;
+		if (dec_id < VPU_DRV_ID_MAX) {
+			dlog_vdec("dec_id:%u, set used", vdata->info.drv_id);
 		}
 
 		atomic_inc(&shared->reference_count);
@@ -1064,18 +1780,19 @@ static int vdec_release(struct inode *pinode, struct file *filp)
 
 	dec_id = vdata->info.drv_id;
 
-	atomic_dec(&shared->reference_count);
 	mutex_lock(&shared->shared_mutex);
+	atomic_dec(&shared->reference_count);
 
 	(void)vdec_deinit(vdata);
-	decoder_map[vdata->info.drv_id] = false;
-	dlog_vdec("dec_id:%u, set unused\n", vdata->info.drv_id);
+	decoder_map[dec_id] = false;
+	dlog_vdec("dec_id:%u, set unused\n", dec_id);
 
 	mutex_unlock(&shared->shared_mutex);
 
 	VPU_free(vdata);
 
-	dlog_vdec("dec_id:%u, release", dec_id);
+	dlog_vdec("dec_id:%u, release, alloc cnt:%d", dec_id, VPU_get_alloc_count());
+	VPU_mem_usage();
 	return 0;
 }
 
@@ -1102,7 +1819,7 @@ int vdec_probe(struct platform_device *pdev)
 	dec_shared = (vpu_drv_shared_t *)VPU_alloc(sizeof(vpu_drv_shared_t));
 	if (dec_shared == NULL) {
 		ret = -ENOMEM;
-		V_DBG(VPU_DBG_ERROR, "dec_shared alloc failed");
+		err_vdec("dec_shared alloc failed");
 	} else {
 		misc = &dec_shared->misc;
 
@@ -1113,7 +1830,7 @@ int vdec_probe(struct platform_device *pdev)
 		misc->parent = &pdev->dev;
 
 		if (misc_register(misc) != 0) {
-			V_DBG(VPU_DBG_ERROR, "VPU %s: Couldn't register device.", pdev->name);
+			err_vdec("VPU %s: Couldn't register device.", pdev->name);
 			ret = -EBUSY;
 		} else {
 			platform_set_drvdata(pdev, dec_shared);

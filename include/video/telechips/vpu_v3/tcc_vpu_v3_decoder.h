@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef TCC_VPU_V3_DECODER_H
 #define TCC_VPU_V3_DECODER_H
@@ -61,6 +61,21 @@
 
 #define VDEC_V3_AVOID_PENDING (1<<6)
 
+/**
+ * @brief Flag to enable 32 width alignment for frame buffer.
+ *
+ * If set, this flag enables 32 width alignment for frame buffer during decoding.
+ * This ensures that the frame buffer width is aligned to 32-byte boundaries for optimal performance.
+ */
+#define VDEC_V3_ENABLE_ALIGN_WIDTH_32 (1<<7)
+
+/**
+ * @brief Decoder input option flag to enable 4K alignment for frame buffer.
+ *
+ * This flag is used in vdec_v3_decode_in_t::option_flags.
+ * If set, this flag enables 4K alignment for U and V planes of frame buffer.
+ */
+#define VDEC_V3_FRAMEBUFFER_4K_ALIGN (1<<8)
 
 /**
  * @brief Maximum registered buffer count.
@@ -169,25 +184,55 @@ typedef struct vdec_v3_init_in_t {
 
 	/**
 	 * @brief User-specified bitstream buffer size.
+	 *
+	 * The size must be 16-byte aligned.
 	 */
-	int user_bitstream_buf_size;
+	unsigned int user_bitstream_buf_size;
 
 	/**
 	 * @brief User-specified userdata buffer size.
 	 */
-	int user_userdata_buf_size;
+	unsigned int user_userdata_buf_size;
 
 	/**
 	 * @brief Determines whether to force the use of the VPU IP specified by force_vpu_ip_index.
 	 */
-	int enable_force_vpu_ip;
+	unsigned int enable_force_vpu_ip;
 
 	/**
 	 * @brief Forces the use of a specific VPU IP by specifying its index.
 	 */
 	int force_vpu_ip_index;
 
-	int reserved[5];  /**< Reserved padding for future use. */
+	/**
+	 * @brief Enable external bitstream buffer usage.
+	 *
+	 * If set to 1, the decoder will use external bitstream buffers.
+	 */
+	unsigned int enable_external_bitstream_buffer;
+
+	/**
+	 * @brief External bitstream buffer addresses.
+	 *
+	 * An array of VPU addresses representing the base addresses for the external bitstream buffers.
+	 */
+	vpu_addr_t external_bitstream_buf_addr[VPU_ADDR_MAX];
+
+	/**
+	 * @brief DMA-Buf ID of external_bitstream_buf_addr
+	 *
+	 * This field is only used when enable_dma_buf_id is set to 1.
+	 */
+	int external_bitstream_buf_dma_id;
+
+	/**
+	 * @brief Size of the external_bitstream_buf_addr array.
+	 *
+	 * The size must be 16-byte aligned.
+	 */
+	unsigned int external_bitstream_buf_size;
+
+	int reserved[10];  /**< Reserved padding for future use. */
 } vdec_v3_init_in_t;
 
 /**
@@ -212,6 +257,11 @@ typedef struct vdec_v3_init_out_t {
 	unsigned int next_bitstream_buf_size;
 
 	/**
+	 * @brief DMA-Buf ID of next_bitstream_buf_addr
+	 */
+	int next_bitstream_buf_dma_id;
+
+	/**
 	 * @brief An array of VPU addresses representing the base addresses
 	 *        for the user data buffers.
 	 */
@@ -220,7 +270,12 @@ typedef struct vdec_v3_init_out_t {
 		/**
 	 * @brief The size of the userdata_buf_addr array.
 	 */
-	int userdata_buf_size;
+	unsigned int userdata_buf_size;
+
+	/**
+	 * @brief DMA-Buf ID of userdata_buf_addr
+	 */
+	int userdata_buf_dma_id;
 
 	/**
 	 * @brief The variable indicating whether the system is in ring buffer mode.
@@ -279,75 +334,6 @@ typedef struct vdec_v3_init_t {
  * @addtogroup VPU_Decoder_SeqHeader
  * @{
  */
-
-/**
-* @struct vdec_v3_avc_vui_info_t
-* @brief The following structures contain information used for initializing sequence headers.
-*/
-
-typedef struct vdec_v3_avc_vui_info_t {
-	/**
-	 * @brief Flag indicating whether AVC video full range is used.
-	 */
-	int avc_vui_video_full_range_flag;
-
-	/**
-	 * @brief Colour primaries information for AVC VUI.
-	 */
-	int avc_vui_colour_primaries;
-
-	/**
-	 * @brief Transfer characteristics information for AVC VUI.
-	 */
-	int avc_vui_transfer_characteristics;
-
-	/**
-	 * @brief Matrix coefficients information for AVC VUI.
-	 */
-	int avc_vui_matrix_coefficients;
-
-	/**
-	 * @brief Video format information for AVC VUI.
-	 */
-	int avc_vui_video_format;
-
-	/**
-	* @brief Video_signal_type_present_flag and color_description_present_flag for AVC VUI.
-	*   Bit [0] video_signal_type_present_flag
-	*    0 : If the 'video_signal_type_present_flag' equals zero, there's no VUI in SPS.
-	*    1 : encode vui info.
-	*   Bit [2] color_description_present_flag
-	*    0 : If the 'color_description_present_flag' equals zero, there's no color description info.
-	*        (color_primaries, transfer_characteristics, matrix_coeffs).
-	*    1 : encode color description info.
-	*/
-	int avc_vui_video_signal_present_flags;
-
-	int reserved[10];  /**< Reserved padding for future use. */
-} vdec_v3_avc_vui_info_t;
-
-/**
- * @struct vdec_v3_mpeg2_seq_display_ext_info_t
- * @brief Structure containing additional display information for MPEG-2 sequence.
- */
-typedef struct vdec_v3_mpeg2_seq_display_ext_info_t {
-	/**
-	 * @brief Colour primaries information for MPEG-2 sequence display extension.
-	 */
-	int mp2_color_primaries;
-
-	/**
-	 * @brief Transfer characteristics information for MPEG-2 sequence display extension.
-	 */
-	int mp2_transfer_characteristics;
-
-	/**
-	 * @brief Matrix coefficients information for MPEG-2 sequence display extension.
-	 */
-	int mp2_matrix_coefficients;
-
-	int reserved[13];  /**< Reserved padding for future use. */
-} vdec_v3_mpeg2_seq_display_ext_info_t;
 
 /**
  * @struct vdec_v3_mjpeg_specific_info_t
@@ -472,15 +458,7 @@ typedef struct vdec_v3_initial_info_t {
 	 */
 	int bitdepth;
 
-	/**
-	 * @brief AVC VUI (Video Usability Information) related information.
-	 */
-	vdec_v3_avc_vui_info_t avc_vui_info;
-
-	/**
-	 * @brief MPEG-2 sequence display extension related information.
-	 */
-	vdec_v3_mpeg2_seq_display_ext_info_t mpeg2_disp_info;
+	unsigned int cq_depth;
 
 	/**
 	 * @brief MJPEG-specific information.
@@ -519,6 +497,11 @@ typedef struct vdec_v3_seqheader_in_t {
 	 * @brief Size of the bitstream data.
 	 */
 	unsigned int bitstream_size;
+
+	/**
+	 * @brief DMA-Buf ID of bitstream_addr
+	 */
+	int bitstream_buf_dma_id;
 
 	/**
 	 * @brief Enables user registration of framebuffers.
@@ -620,7 +603,20 @@ typedef struct vdec_v3_seqheader_out_t {
 	/**
 	 * @brief Size of the next bitstream buffer.
 	 */
-	int next_bitstream_buf_size;
+	unsigned int next_bitstream_buf_size;
+
+	/**
+	 * @brief DMA-Buf ID of bitstream_buf_addr
+	 */
+	int next_bitstream_buf_dma_id;
+
+	/**
+	 * @brief Offset from base bitstream buffer (bitstream_buf_id) to next_bitstream_buf_dma_id
+	 *
+	 * When using dma-buf ID, this offset indicates the byte offset from the base buffer
+	 * to the actual write position.
+	 */
+	unsigned int next_bitstream_buf_offset;
 
 	int reserved[4];  /**< Reserved padding for future use. */
 } vdec_v3_seqheader_out_t;
@@ -689,6 +685,11 @@ typedef struct vdec_v3_framebuffer_info_t {
 	unsigned int size;
 
 	/**
+	 * @brief DMA-Buf ID of framebuffer
+	 */
+	int framebuffer_dma_id;
+
+	/**
 	 * @brief Aligned width of the framebuffer.
 	 *
 	 * This member indicates the width of the framebuffer, aligned to the required boundary.
@@ -747,6 +748,8 @@ typedef struct vdec_v3_reg_framebuffer_in_t {
 	 * AvcSliceSaveBuffer and Vp8MbDataSaveBuffer.
 	 */
 	vdec_v3_framebuffer_info_t framebuffer_ext[VPU_FRAMEBUFFER_EXT_MAX];
+
+	int reserved[4];  /**< Reserved padding for future use and 64-byte alignment. */
 } vdec_v3_reg_framebuffer_in_t;
 
 /**
@@ -786,6 +789,15 @@ typedef struct vdec_v3_reg_framebuffer_t {
  */
 
 /**
+ * @brief Decoder input option flag to search for IDR instead of IDR-slice in H.264 frame skip mode.
+ *
+ * This flag is used in vdec_v3_decode_in_t::option_flags.
+ * If set, this flag enables IDR search instead of IDR-slice (default) when using
+ * VPU_FRAMESKIP_NON_I mode for H.264 decoding.
+ */
+#define VDEC_V3_DECODE_OPTION_SEARCH_IDR_H264 (1<<0)
+
+/**
 * @struct vdec_v3_decode_in_t
 * @brief The following structures contain information used for decoding.
 */
@@ -796,13 +808,24 @@ typedef struct vdec_v3_decode_in_t {
 	 *
 	 * The primary bitstream data used for decoding is provided as an array of VPU addresses.
 	 * These addresses point to the locations where the bitstream data is stored.
+	 *
+	 * After a flush operation, this address is set to the address provided during
+	 * initialization to reset the buffer state for the next decoding operation.
 	 */
 	vpu_addr_t bitstream_addr[VPU_ADDR_MAX];
 
 	/**
 	 * @brief Size of the primary bitstream data.
+	 *
+	 * After a flush operation, this size is set to the buffer size provided during
+	 * initialization to indicate the full available buffer space for the next decoding operation.
 	 */
-	int bitstream_size;
+	unsigned int bitstream_size;
+
+	/**
+	 * @brief DMA-Buf ID of bitstream_addr
+	 */
+	int bitstream_dma_id;
 
 	/**
 	 * @brief Array of VPU addresses representing a secondary bitstream buffer.
@@ -815,6 +838,11 @@ typedef struct vdec_v3_decode_in_t {
 	 * @brief Size of the secondary bitstream data.
 	 */
 	unsigned int bitstream_size_2;
+
+	/**
+	 * @brief DMA-Buf ID of bitstream_addr2
+	 */
+	int bitstream_dma_id_2;
 
 	/**
 	 * @brief frame skip mode for decoding.
@@ -836,6 +864,8 @@ typedef struct vdec_v3_decode_in_t {
 	 * The option_flags field allows users to set different options for the decoding process.
 	 * Users can manipulate these flags to enable or disable specific features or behaviors during decoding.
 	 *
+	 * Available flags:
+	 * - VDEC_V3_DECODE_OPTION_SEARCH_IDR_H264: Search for IDR instead of IDR-slice in H.264 frame skip mode
 	 */
 	unsigned int option_flags;
 
@@ -925,10 +955,33 @@ typedef struct vdec_v3_mapconv_info_t {
 	 */
 	unsigned int chroma_bit_depth;
 
-	 /**
-	  * @brief Endianness of the frame.
-	  */
+	/**
+	* @brief Endianness of the frame.
+	*/
 	unsigned int frame_endian;
+
+	/**
+	 * @brief Codec type for map converter processing.
+	 *
+	 * This field is used to distinguish between different codecs (e.g., HEVC, VP9)
+	 * to determine the appropriate decompression method for the map converter.
+	 * The value is assigned from bitstream_format.
+	 *
+	 * Common values:
+	 * - 15 (STD_HEVC): HEVC/H.265 codec
+	 * - 16 (STD_VP9):  VP9 codec
+	 */
+	unsigned int codec_type;
+
+	/**
+	 * @brief DMA-Buf ID of mapconv_info(include compressed_y, compressed_cb, fbc_y_offset_addr, fbc_c_offset_addr)
+	 */
+	 int mapconv_dma_id;
+
+	/**
+	 * @brief DMABuff offset of mapconv_info(compressed_y, compressed_cb, fbc_y_offset_addr, fbc_c_offset_addr)
+	 */
+	unsigned int dmabuff_offset_info[4]; /**< dmabuff offset of [0]compressed_y, [1]compressed_cb, [2]fbc_y_offset_addr, [3]fbc_c_offset_addr */
 
 	/**
 	 * @brief Reserved padding for future use.
@@ -969,6 +1022,12 @@ typedef struct vdec_v3_output_info_t {
 	 * @brief Decoded status of the frame.
 	 */
 	enum vpu_decoded_status decoded_status;
+
+	/**
+	 * @brief Sequence change reason if decoded_status is VPU_DEC_STAT_SEQUENCE_CHANGE.
+	 *        See enum vpu_sequence_change_type.
+	 */
+	enum vpu_sequence_change_type sequence_change_reason;
 
 	/**
 	 * @brief Flag indicating whether the frame is interlaced.
@@ -1033,6 +1092,23 @@ typedef struct vdec_v3_output_info_t {
 	int userdata_buffer_size;
 
 	/**
+	 * @brief DMA-Buf ID of userdata_buf
+	 */
+	int userdata_buffer_dma_id;
+
+	/**
+	 * @brief Metadata flag.
+	 *
+	 * This flag indicates the presence of metadata associated with the video stream.
+	 * If set to 1, it indicates that metadata is present. If set to 0, it indicates
+	 * that no metadata is associated with the video stream.
+	 */
+	unsigned int metadata;
+
+	/** @brief Metadata information. */
+	vpu_metadata_info_t metadata_info;
+
+	/**
 	 * @brief Codec-specific information related to decoding.
 	 */
 	vdec_v3_specific_info_t specific_info;
@@ -1041,6 +1117,34 @@ typedef struct vdec_v3_output_info_t {
 	 * @brief Structure containing information about compressed frames for display in map converter.
 	 */
 	vdec_v3_mapconv_info_t disp_map_conv_info;
+
+	/**
+	 * @brief Previous bitstream buffer address
+	 *
+	 * This buffer is provided for cases where the user needs to reuse the input buffer
+	 * that was used before the current input.
+	 */
+	vpu_addr_t prev_bitstream_buf_addr;
+
+	/**
+	 * @brief Size of the previous bitstream buffer
+	 *
+	 * This field contains the size of the buffer that is provided for cases
+	 * where the user needs to reuse the input buffer that was used before the current input.
+	 */
+	unsigned int prev_bitstream_buf_size;
+
+	/**
+	 * @brief Second previous bitstream buffer address
+	 *        See prev_bitstream_buf_addr for details.
+	 */
+	vpu_addr_t prev_bitstream_buf2_addr;
+
+	/**
+	 * @brief Size of the second previous bitstream buffer
+	 *        See prev_bitstream_buf_size for details.
+	 */
+	unsigned int prev_bitstream_buf2_size;
 
 	int reserved[4];  /**< Reserved padding for future use. */
 } vdec_v3_output_info_t;
@@ -1066,13 +1170,19 @@ typedef struct vdec_v3_decode_out_t {
 	unsigned char *decoded_out[VPU_ADDR_MAX][VPU_COMP_MAX];
 
 	/**
-	 * @brief Identifier of the DMA buffer.
-	 *        It should reference and use out_info's dma_buf_align_width and dma_buf_align_height values.
+	 * @brief DMA-Buf ID of display_out
+	 */
+	int display_out_dma_id[VPU_COMP_MAX];
+
+	/**
+	 * @brief Legacy DMA buffer identifier.
+	 *
+	 * @deprecated Use display_out_dma_id instead.
 	 */
 	int dma_buf_id;
 
 	/**
-	 * @brief Array of VPU addresses for the next bitstream buffer.
+	 * @brief Array of VPU addresses for the primary next bitstream buffer.
 	 *
 	 * The user needs to check the size of this address and copy the input stream
 	 * to that address. This address is used as the next input bitstream for decoding.
@@ -1080,16 +1190,60 @@ typedef struct vdec_v3_decode_out_t {
 	vpu_addr_t next_bitstream_buf_addr[VPU_ADDR_MAX];
 
 	/**
-	 * @brief Size of the next bitstream buffer.
+	 * @brief Size of the primary next bitstream buffer.
 	 */
-	int next_bitstream_buf_size;
+	unsigned int next_bitstream_buf_size;
+
+	/*
+	 * @brief DMA-Buf ID of bitstream_buf
+	 */
+	int next_bitstream_buf_dma_id;
+
+	/**
+	 * @brief Offset from base bitstream buffer (bitstream_buf_id) to next_bitstream_buf_dma_id
+	 *
+	 * When using dma-buf ID, this offset indicates the byte offset from the base buffer
+	 * to the actual write position.
+	 */
+	unsigned int next_bitstream_buf_offset;
+
+	/**
+	 * @brief Array of VPU addresses for the secondary next bitstream buffer.
+	 *
+	 * This provides the wrap-around address when ring buffer exceeds the
+	 * primary buffer boundary. Always points to the ring buffer start.
+	 * Set to 0 when secondary buffer is not needed (single segment mode).
+	 */
+	vpu_addr_t next_bitstream_buf2_addr[VPU_ADDR_MAX];
+
+	/**
+	 * @brief Size of the secondary next bitstream buffer.
+	 *
+	 * Indicates the usable size from the secondary buffer start.
+	 * Set to 0 when secondary buffer is not needed (single segment mode).
+	 */
+	unsigned int next_bitstream_buf2_size;
+
+	/*
+	 * @brief DMA-Buf ID of bitstream_buf2
+	 */
+	int next_bitstream_buf2_dma_id;
+
+	/**
+	 * @brief Offset from base bitstream buffer (bitstream_buf_id) to next_bitstream_buf2_dma_id
+	 *
+	 * When using dma-buf ID in ringbuffer mode with dual-segment, this offset indicates
+	 * the byte offset from the base buffer to the secondary buffer write position.
+	 * Set to 0 when secondary buffer is not needed.
+	 */
+	unsigned int next_bitstream_buf2_offset;
 
 	/**
 	 * @brief Output information related to the decoded frame.
 	 */
 	vdec_v3_output_info_t out_info;
 
-	int reserved[4];  /**< Reserved padding for future use. */
+	int reserved[2];  /**< Reserved padding for future use. */
 } vdec_v3_decode_out_t;
 
 /**
@@ -1167,11 +1321,13 @@ typedef struct vdec_v3_buf_clear_t {
 	int index;
 
 	/**
-	 * @brief Valid DMA buffer identifier to release.
+	 * @brief Legacy DMA buffer identifier to release.
+	 *
+	 * @deprecated Use clear_buf_id instead.
 	 */
 	int dma_buf_id;
 
-	int reserved[13];  /**< Reserved padding for future use. */
+	int reserved[12];  /**< Reserved padding for future use. */
 } vdec_v3_buf_clear_t;
 
 /**
@@ -1191,6 +1347,23 @@ typedef struct vdec_v3_buf_clear_t {
  * @addtogroup VPU_Decoder_Buffer_Drain
  * @{
  */
+
+/**
+ * @brief Flag to set End of Stream (EOS) for drain and flush operations.
+ *
+ * If set, this flag indicates that the End of Stream (EOS) should be set during drain or flush operations.
+ * This flag can be used in vdec_v3_drain_t::option or vdec_v3_flush_t::option.
+ */
+#define VDEC_V3_SET_EOS 	(0x0001)
+
+/**
+ * @brief Flag to force output of incomplete frame during drain operation.
+ *
+ * If set, this flag forces the drain operation to output a result even when a frame is not fully completed,
+ * without waiting for the complete frame to be decoded.
+ * This flag can be used in vdec_v3_drain_t::option.
+ */
+#define VDEC_V3_DRAIN_FORCE_INCOMPLETE 	(0x0002)
 
 /**
  * @struct vdec_v3_drain_t
@@ -1218,6 +1391,10 @@ typedef struct vdec_v3_drain_t {
 	 * @brief Option for the draining operation.
 	 *
 	 * This member specifies an option for the draining operation, allowing for additional control.
+	 *
+	 * Available flags:
+	 * - VDEC_V3_SET_EOS: Set End of Stream (EOS) during drain operation
+	 * - VDEC_V3_DRAIN_FORCE_INCOMPLETE: Force output of incomplete frame during drain operation
 	 */
 	unsigned int option;
 
@@ -1242,6 +1419,15 @@ typedef struct vdec_v3_drain_t {
  */
 
 /**
+ * @brief Flag to flush only the interlace delay queue during flush operation.
+ *
+ * If set, this flag indicates that only the interlace delay queue should be flushed,
+ * while other buffers remain unchanged.
+ * This flag can be used in vdec_v3_flush_t::option.
+ */
+#define VDEC_V3_FLUSH_INTERLACE_DELAY_QUEUE (0x0004)
+
+/**
  * @struct vdec_v3_flush_t
  * @brief Structure for flushing the VPU decoder's buffer.
  */
@@ -1259,6 +1445,9 @@ typedef struct vdec_v3_flush_t {
 	 * @brief Option for the flushing operation.
 	 *
 	 * This member specifies an option for the flushing operation, allowing for additional control.
+	 *
+	 * Available flags:
+	 * - VDEC_V3_FLUSH_INTERLACE_DELAY_QUEUE: Flush only the interlace delay queue during flush operation
 	 */
 	unsigned int option;
 
@@ -1350,4 +1539,3 @@ typedef struct vdec_v3_get_next_result_t {
 
 
 #endif //TCC_VPU_V3_DECODER_H
-

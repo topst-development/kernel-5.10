@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef TCC_VPU_V3_ENCODER_H
 #define TCC_VPU_V3_ENCODER_H
@@ -49,13 +49,27 @@ typedef struct venc_v3_rc_init_t {
 	int enc_quality_level;       /**< Encoding quality level. */
 	int enc_profile_level;       /**< Encoding profile level overriding */
 
-	int initial_qp;              /**< Initial quantization parameter. */
-	int intra_qp_min;            /**< Minimum quantization parameter for intra frames. */
-	int intra_qp_max;            /**< Maximum quantization parameter for intra frames. */
-	int inter_qp_min;            /**< Minimum quantization parameter for inter frames. */
-	int inter_qp_max;            /**< Maximum quantization parameter for inter frames. */
+	/* HEVC only */
+	int use_qp_option;			 /**< bit[0] intra_qp_min (0 : disable, 1 : enable} */
+								 /**< bit[1] intra_qp_max (0 : disable, 1 : enable} */
+								 /**< bit[2] inter_qp_min (0 : disable, 1 : enable} */
+								 /**< bit[3] inter_qp_max (0 : disable, 1 : enable} */
+								 /**< bit[4] initial_intra_qp(0 : disable, 1 : enable} */
+								 /**< bit[5] initial_inter_qp(0 : disable, 1 : enable} */
 
-	int reserved[15];            /**< Reserved padding for future use. */
+	int intra_qp_min;            /**< 0 ~ 51, Minimum quantization parameter for intra frames. */
+	int intra_qp_max;            /**< 1 ~ 51, Maximum quantization parameter for intra frames. */
+	int inter_qp_min;            /**< 0 ~ 51, Minimum quantization parameter for inter frames. */
+	int inter_qp_max;            /**< 1 ~ 51, Maximum quantization parameter for inter frames. */
+	int initial_intra_qp;        /**< 0 ~ 51, Initial quantization parameter for intra frames. */
+	int initial_inter_qp;        /**< 0 ~ 51, Initial quantization parameter for inter frames. */
+
+	int trans_kbps;				/**< It specifies a peak transmission bitrate in Kbps.  */
+								/**< VBR : trans_kbps > target_kbps  */
+								/**< CBR : trans_kbps = target_kbps  */
+								/**< ABR : 0 <= trans_kbps < target_kbps(the input variable is ignored)  */
+
+	int reserved[12];            /**< Reserved padding for future use. */
 } venc_v3_rc_init_t;
 
 
@@ -63,6 +77,57 @@ typedef struct venc_v3_rc_init_t {
  * @brief Option to insert Access Unit Delimiter (AUD) in the encoded bitstream.
  */
 #define VENC_V3_OPTION_INSERT_AUD		(1<<0) //insert AUD
+
+/**
+ * @struct venc_v3_vui_info_t
+ * @brief Structure for VUI (Video Usability Information) parameters for encoder initialization.
+ * @details
+ * For H.264, only the following fields are supported and encoded:
+ *   - video_full_range_flag (see Table E-3 of H.264/HEVC)
+ *   - colour_primaries (see Table E-3 of H.264/HEVC)
+ *   - transfer_characteristics (see Table E-4 of H.264/HEVC)
+ *   - matrix_coeffs (see Table E-5 of H.264/HEVC)
+ *   - video_format (see Table E-2 of H.264/HEVC)
+ *   - video_signal_type_present_flag
+ *   - colour_description_present_flag
+ */
+typedef struct venc_v3_vui_info_t {
+	unsigned short aspect_ratio_info_present_flag;      /**< Aspect ratio info present flag. */
+	unsigned char  overscan_info_present_flag;          /**< Overscan info present flag. */
+	unsigned char  video_signal_type_present_flag;      /**< Video signal type present flag. */
+	unsigned char  chroma_loc_info_present_flag;        /**< Chroma location info present flag. */
+	unsigned char  neutral_chroma_indication_flag;      /**< Neutral chroma indication flag. */
+	unsigned char  default_display_window_flag;         /**< Default display window flag. */
+	unsigned char  vui_timing_info_present_flag;        /**< VUI timing info present flag. */
+
+	unsigned int   aspect_ratio_idc;                    /**< Aspect ratio IDC (encoded if aspect_ratio_info_present_flag is 1). */
+	unsigned short sar_width;                           /**< Sample aspect ratio width (encoded if aspect_ratio_info_present_flag is 1). */
+	unsigned short sar_height;                          /**< Sample aspect ratio height (encoded if aspect_ratio_info_present_flag is 1). */
+
+	unsigned int   overscan_appropriate_flag;           /**< Overscan appropriate flag (encoded if overscan_info_present_flag is 1). */
+
+	unsigned short video_format;                        /**< Video format (encoded if video_signal_type_present_flag is 1). */
+	unsigned short video_full_range_flag;               /**< Video full range flag (encoded if video_signal_type_present_flag is 1). */
+	unsigned char  colour_description_present_flag;     /**< Colour description present flag (encoded if video_signal_type_present_flag is 1). */
+	unsigned char  colour_primaries;                    /**< Colour primaries (encoded if colour_description_present_flag is 1). */
+	unsigned char  transfer_characteristics;            /**< Transfer characteristics (encoded if colour_description_present_flag is 1). */
+	unsigned char  matrix_coeffs;                       /**< Matrix coefficients (encoded if colour_description_present_flag is 1). */
+
+	unsigned short chroma_sample_loc_type_top_field;    /**< Chroma sample location type top field (encoded if chroma_loc_info_present_flag is 1). */
+	unsigned short chroma_sample_loc_type_bottom_field; /**< Chroma sample location type bottom field (encoded if chroma_loc_info_present_flag is 1). */
+
+	unsigned short def_disp_win_left_offset;            /**< Default display window left offset (encoded if default_display_window_flag is 1). */
+	unsigned short def_disp_win_right_offset;           /**< Default display window right offset (encoded if default_display_window_flag is 1). */
+	unsigned short def_disp_win_top_offset;             /**< Default display window top offset (encoded if default_display_window_flag is 1). */
+	unsigned short def_disp_win_bottom_offset;          /**< Default display window bottom offset (encoded if default_display_window_flag is 1). */
+
+	unsigned int   vui_num_units_in_tick;               /**< VUI number of units in tick (encoded if vui_timing_info_present_flag is 1). */
+	unsigned int   vui_time_scale;                      /**< VUI time scale (encoded if vui_timing_info_present_flag is 1). */
+	unsigned int   vui_poc_proportional_to_timing_flag; /**< VUI POC proportional to timing flag (encoded if vui_timing_info_present_flag is 1). */
+	unsigned int   vui_num_ticks_poc_diff_one_minus1;   /**< VUI number of ticks POC diff one minus1 (encoded if vui_poc_proportional_to_timing_flag is 1). */
+
+	int reserved[6]; /**< Reserved padding for future use. */
+} venc_v3_vui_info_t;
 
 /**
  * @brief Structure for providing input parameters for VPU encoder initialization.
@@ -158,12 +223,33 @@ typedef struct venc_v3_init_in_t {
 	/**
 	 * @brief Determines whether to force the use of the VPU IP specified by force_vpu_ip_index.
 	 */
-	int enable_force_vpu_ip;
+	unsigned int enable_force_vpu_ip;
 
 	/**
 	 * @brief Forces the use of a specific VPU IP by specifying its index.
 	 */
 	int force_vpu_ip_index;
+
+	/**
+	 * @brief Enable or disable the use of a DMA buffer ID.
+	 *
+	 * When enable_dma_buf_id is set, it allows the utilization of a specific DMA buffer ID.
+	 * When this is enabled, all address values that used to rely on a physical address
+ 	 * will be returned as NULL instead.
+	 */
+	unsigned int enable_dma_buf_id;
+
+	/**
+	 * @brief Whether to enable the vui_info settings provided by the user.
+	 *
+	 * If set to 1, the encoder will use the vui_info values. If 0, vui_info will be ignored.
+	 */
+	unsigned int enable_vui_info;
+
+	/**
+	 * @brief VUI (Video Usability Information) parameters for encoder initialization.
+	 */
+	venc_v3_vui_info_t vui_info;
 
 	int reserved[24];
 } venc_v3_init_in_t;
@@ -191,6 +277,12 @@ typedef struct venc_v3_init_out_t {
 	 * @brief Size of the bitstream output.
 	 */
 	unsigned int bitstream_outsize;
+
+	/**
+	 * @brief DMA-buf ID of the bitstream output.
+	 */
+	int bitstream_out_dma_id;
+
 
 	int reserved[13];
 } venc_v3_init_out_t;
@@ -273,6 +365,11 @@ typedef struct venc_v3_putheader_t {
 	 */
 	unsigned int bitstream_buffer_size;
 
+	/**
+	 * @brief DMA-buf ID of the bitstream buffer output.
+	 */
+	int bitstream_buffer_dma_id;
+
 	int reserved[15]; /**< Reserved padding for future use. */
 } venc_v3_putheader_t;
 
@@ -321,6 +418,20 @@ typedef struct venc_v3_putheader_t {
  * @brief Structure for providing input parameters for VPU encoder encoding.
  */
 typedef struct venc_v3_encode_in_t {
+	/**
+	* @brief DMA-Buf ID for Y
+	*/
+	int pic_y_dma_id;
+
+	/**
+	* @brief DMA-Buf ID for Cb
+	*/
+	int pic_cb_dma_id;
+
+	/**
+	* @brief DMA-Buf ID for Cr
+	*/
+	int pic_cr_dma_id;
 	/**
 	 * @brief Base address of the Y component of the input picture.
 	 */
@@ -415,6 +526,11 @@ typedef struct venc_v3_encode_out_t {
 	enum vpu_picture_type pic_type;
 
 	/**
+	 * @brief DMA-Buf ID for storing the encoded stream.
+	 */
+	int encoded_stream_dma_id;
+
+	/**
 	 * @brief Array of buffer addresses for storing the encoded stream.
 	 */
 	vpu_addr_t encoded_stream_addr[VPU_ADDR_MAX];
@@ -502,4 +618,3 @@ typedef struct venc_v3_close_t {
  */
 
 #endif //TCC_VPU_V3_ENCODER_H
-

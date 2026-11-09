@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 
@@ -213,7 +213,7 @@ static void vmgr_hevc_enc2_put_reset(vmgr_clock_t *vmgr_clk)
 #endif
 }
 
-int vmgr_hevc_enc2_get_reset_register(vmgr_clock_t *vmgr_clk)
+static int vmgr_hevc_enc2_get_reset_register(vmgr_clock_t *vmgr_clk)
 {
 #ifdef ENABLE_LOG_RESET_REGISTER
 	return vetc_reg_read(vbus, 0x4);
@@ -322,5 +322,3 @@ vmgr_clock_t vpu_hevc_enc2_clock = {
 };
 
 #endif //ENABLE_VPU_DRV_HEVCENC2
-
-

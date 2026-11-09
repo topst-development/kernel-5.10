@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_mgr_context.h"
 #include "vpu_mgr.h"
@@ -164,6 +164,7 @@ int vmgr_get_capability(enum vpu_op_type op_type, vpu_capability_t *capability)
 						capability->codec_caps[cap_idx].max_height = pcap[pcap_idx].max_height;
 						capability->codec_caps[cap_idx].max_fps = pcap[pcap_idx].max_fps;
 						capability->codec_caps[cap_idx].support_buffer_mode = mgr_ctx->each_ip->buffer_mode;
+						capability->codec_caps[cap_idx].output_mode = mgr_ctx->each_ip->output_mode;
 						cap_idx++;
 					} else {
 						break;

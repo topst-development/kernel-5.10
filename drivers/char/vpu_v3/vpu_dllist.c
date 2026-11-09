@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_dllist.h"
 #include "vpu_memtrace.h"
@@ -230,14 +230,6 @@ void vpu_dllist_insert_head_sync(vpu_dllist_t *list, vpu_dllist_node_t *node)
 
 void vpu_dllist_insert_tail_sync(vpu_dllist_t *list, vpu_dllist_node_t *node)
 {
-	if (list == NULL) {
-		DBG("#### list is NULL");
-	}
-
-	if (node == NULL) {
-		DBG("#### node is NULL");
-	}
-
 	mutex_lock(&list->mutex);
 	{
 		vpu_dllist_insert_tail(list, node);
@@ -334,4 +326,3 @@ char *vpu_dllist_name(vpu_dllist_t *list)
 {
 	return list->name;
 }
-

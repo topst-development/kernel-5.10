@@ -1,13 +1,13 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc.
-* Contact: jayhouse@telechips.com
-*/
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef TCC_VPU_V3_COMMON_H
 #define TCC_VPU_V3_COMMON_H
 
-typedef long long vpu_addr_t;
+typedef unsigned long long vpu_addr_t;
 
 /**
  * @brief Enum representing various return codes from VPU operations.
@@ -25,8 +25,8 @@ enum vpu_return_code {
 	VPU_RETCODE_CODEC_SPECOUT,					/**< (9) An error code indicating a situation where an error occurred due to exceeding the specified specifications. */
 	VPU_RETCODE_REPORT_NOT_READY,				/**< (10) The report is not ready for the operation. */
 	VPU_RETCODE_MULTI_CODEC_EXIT_TIMEOUT,		/**< (11) Timeout occurred while waiting for multiple codecs to exit. */
-
 	VPU_RETCODE_INFO_INSUFFICIENT_DATA,			/**< (12) Insufficient data for the operation. */
+	VPU_RETCODE_WRAP_AROUND,					/**< (13) Wrap around error. */
 
 	VPU_RETCODE_MAX,							/**< Maximum value for vpu_codec_id enumeration. */
 	VPU_RETCODE_BOUND = 0x7FFFFFFF				/**< Bound value for vpu_codec_id enumeration. */
@@ -45,6 +45,7 @@ enum vpu_codec_id {
 	VCODEC_ID_MPEG2,      /**< MPEG-2 video codec. */
 	VCODEC_ID_MPEG4,      /**< MPEG-4 video codec. */
 	VCODEC_ID_H263,       /**< H.263 video codec. */
+	VCODEC_ID_DIVX,       /**< DivX video codec. */
 	VCODEC_ID_AVS,        /**< AVS video codec. */
 	VCODEC_ID_MJPG,       /**< Motion JPEG codec. */
 	VCODEC_ID_VP8,        /**< VP8 video codec. */
@@ -159,19 +160,29 @@ enum vpu_output_format {
  * @details This enumeration defines various header types used by different video codecs.
  */
 enum vpu_header_type {
+	VPU_HEADER_NONE = 0,
+
 	VPU_HEADER_TYPE_0 = (1 << 0), /**< Header type 0. Used for H.264/AVC: SPS, H.265/HEVC: VPS, MPEG4: VOL. */
 	VPU_HEADER_AVC_SPS = VPU_HEADER_TYPE_0, /**< AVC SPS header type. */
 	VPU_HEADER_HEVC_VPS = VPU_HEADER_TYPE_0, /**< HEVC VPS header type. */
-	VPU_HEADER_MPEG4_VOL = VPU_HEADER_TYPE_0, /**< MPEG4 VOL header type. */
+	VPU_HEADER_MPEG4_VOS = VPU_HEADER_TYPE_0, /**< MPEG4 VOS header type. */
 
 	VPU_HEADER_TYPE_1 = (1 << 1), /**< Header type 1. Used for H.264/AVC: PPS, H.265/HEVC: SPS, MPEG4: VOS. */
 	VPU_HEADER_AVC_PPS = VPU_HEADER_TYPE_1, /**< AVC PPS header type. */
 	VPU_HEADER_HEVC_SPS = VPU_HEADER_TYPE_1, /**< HEVC SPS header type. */
-	VPU_HEADER_MPEG4_VOS = VPU_HEADER_TYPE_1, /**< MPEG4 VOS header type. */
+	VPU_HEADER_MPEG4_VO = VPU_HEADER_TYPE_1, /**< MPEG4 VO header type. */
 
 	VPU_HEADER_TYPE_2 = (1 << 2), /**< Header type 2. Used for H.264/AVC: (reserved), H.265/HEVC: PPS, MPEG4: VIS. */
 	VPU_HEADER_HEVC_PPS = VPU_HEADER_TYPE_2, /**< HEVC PPS header type. */
-	VPU_HEADER_MPEG4_VIS = VPU_HEADER_TYPE_2, /**< MPEG4 VIS header type. */
+	VPU_HEADER_MPEG4_VOL = VPU_HEADER_TYPE_2, /**< MPEG4 VOL header type. */
+
+	VPU_HEADER_TYPE_0_1 = ((1 << 0) | (1 << 1)),
+	VPU_HEADER_TYPE_0_1_2 = (((1 << 0) | (1 << 1)) | (1 << 2)),
+
+	VPU_HEADER_AVC_SPS_PPS = VPU_HEADER_TYPE_0_1,
+	VPU_HEADER_HEVC_VPS_SPS_PPS = VPU_HEADER_TYPE_0_1_2,
+	VPU_HEADER_MPEG4_VOS_VO_VOL = VPU_HEADER_TYPE_0_1_2,
+	VPU_HEADER_MPEG4_VOL_VOS_VIS = VPU_HEADER_TYPE_0_1_2, // [deprecated] backward compatibility
 
 	VPU_HEADER_MAX,        /**< Maximum value for vpu_header_type enumeration. */
 	VPU_HEADER_BOUND = 0x7FFFFFFF /**< Bound value for vpu_header_type enumeration. */
@@ -242,10 +253,33 @@ enum vpu_display_status {
 };
 
 /**
+ * @enum vpu_sequence_change_type
+ * @brief Enumeration for types of sequence changes detected during decoding.
+ */
+enum vpu_sequence_change_type {
+	VPU_SEQ_CHANGE_NONE = 0, /**< No sequence change (default) */
+	VPU_SEQ_CHANGE_RESOLUTION = 0x00000001, /**< Sequence change: resolution */
+	VPU_SEQ_CHANGE_BITDEPTH = 0x00000002,   /**< Sequence change: bitdepth */
+	VPU_SEQ_CHANGE_DPB_COUNT = 0x00000004,  /**< Sequence change: DPB count */
+	VPU_SEQ_CHANGE_PROFILE = 0x00000008,    /**< Sequence change: profile */
+	VPU_SEQ_CHANGE_SEQUENCE = 0x00000010,   /**< Sequence change: sequence */
+	VPU_SEQ_CHANGE_MAX = 0x0000FFFF,
+	VPU_SEQ_CHANGE_BOUND = 0x7FFFFFFF
+};
+
+/**
  * @enum vpu_decoded_status
  * @brief Enumeration for decoded frame status after video decoding.
  * @details This enumeration defines different decoded frame status values that provide
  *          information about the outcome of video decoding for a specific frame.
+ *          When the user receives a VPU_DEC_STAT_SEQUENCE_CHANGE, the following actions are required:
+ *          1. When using the Max FrameBuffer option:
+ *            - Resubmit the current input buffer.
+ *          2. When not using the Max FrameBuffer option:
+ *            - The VPU must be reinitialized.
+ *              a) Reuse the current input to perform sequence initialization.
+ *              b) In the CQ2 case, the previous input must be used for the sequence initialization.
+ *                 To support this, the driver provides the start address and size of the previous input.
  */
 enum vpu_decoded_status {
 	VPU_DEC_STAT_NONE = 0, /**< (0) No specific status for the decoded frame. */
@@ -254,15 +288,17 @@ enum vpu_decoded_status {
 	VPU_DEC_STAT_INFO_NOT_SUFFICIENT_SLICE_BUFF, /**< (3) Insufficient slice buffer for decoding. */
 	VPU_DEC_STAT_BUF_FULL, /**< (4) Decoder buffer full during decoding. */
 	VPU_DEC_STAT_SUCCESS_FIELD_PICTURE, /**< (5) Success for a field picture. */
-	VPU_DEC_STAT_DETECT_RESOLUTION_CHANGE, /**< (6) Detected resolution change during decoding. */
+	VPU_DEC_STAT_SEQUENCE_CHANGE, /**< (6) Detected sequence change during decoding. */
+	VPU_DEC_STAT_RESOLUTION_CHANGE = VPU_DEC_STAT_SEQUENCE_CHANGE,
 	VPU_DEC_STAT_INVALID_INSTANCE, /**< (7) Invalid decoder instance for the frame. */
 	VPU_DEC_STAT_DETECT_DPB_CHANGE, /**< (8) Detected DPB (Decoded Picture Buffer) change. */
 	VPU_DEC_STAT_QUEUEING_FAIL, /**< (9) Failed to queue the frame for decoding. */
 	VPU_DEC_STAT_VP9_SUPER_FRAME, /**< (10) Decoded VP9 super frame. */
 	VPU_DEC_STAT_CQ_EMPTY, /**< (11) Command Queue (CQ) is empty. */
 	VPU_DEC_STAT_REPORT_NOT_READY, /**< (12) Decode report not ready. */
+	VPU_DEC_STAT_DELAYED, /**< (13) Command is delayed and queued for later processing. */
 
-	VPU_DEC_STAT_MAX, /**< (13) Maximum value for vpu_decoded_status enumeration. */
+	VPU_DEC_STAT_MAX, /**< (14) Maximum value for vpu_decoded_status enumeration. */
 	VPU_DEC_STAT_BOUND = 0x7FFFFFFF /**< Bound value for vpu_decoded_status enumeration. */
 };
 
@@ -275,7 +311,7 @@ enum vpu_decoded_status {
  */
 enum vpu_bs_buffer_mode {
 	VPU_BS_MODE_RINGBUFFER = (1 << 0), /**< Bitstream buffer mode: Ringbuffer. */
-	VPU_BS_MODE_LINEARBUFFR = (1 << 1), /**< Bitstream buffer mode: Linear buffer. */
+	VPU_BS_MODE_LINEARBUFFER = (1 << 1), /**< Bitstream buffer mode: Linear buffer. */
 
 	VPU_BS_MODE_MAX,         /**< Maximum value for vpu_bs_buffer_mode enumeration. */
 	VPU_BS_MODE_BOUND = 0x7FFFFFFF /**< Bound value for vpu_bs_buffer_mode enumeration. */
@@ -316,8 +352,8 @@ enum vpu_framebuffer_type {
 	VPU_FRAMEBUFFER_MVCOL,       /**< Motion vector collation buffer */
 	VPU_FRAMEBUFFER_FBCY,        /**< Framebuffer compression Y buffer */
 	VPU_FRAMEBUFFER_FBCC,        /**< Framebuffer compression Cb/Cr buffer */
-    VPU_FRAMEBUFFER_COMP_Y,      /**< compressed luma (Y) framebuffer */
-    VPU_FRAMEBUFFER_COMP_C,  	 /**< compressed chroma (CbCr) framebuffer */
+	VPU_FRAMEBUFFER_COMP_Y,      /**< compressed luma (Y) framebuffer */
+	VPU_FRAMEBUFFER_COMP_C,  	 /**< compressed chroma (CbCr) framebuffer */
 	VPU_FRAMEBUFFER_RESERVED_1,  /**< Reserved for future use */
 	VPU_FRAMEBUFFER_RESERVED_2,  /**< Reserved for future use */
 	VPU_FRAMEBUFFER_RESERVED_3,  /**< Reserved for future use */
@@ -342,8 +378,18 @@ enum vpu_framebuffer_ext_type {
 	VPU_FRAMEBUFFER_EXT_BOUND = 0x7FFFFFFF /**< Bound value for vpu_framebuffer_ext_type enumeration. */
 };
 
-
-
+/**
+ * @enum vpu_output_mode
+ * @brief Enumeration for VPU output mode (linear or compressed).
+ * @details This enumeration defines the output mode for the VPU, supporting linear and compressed (FBC) outputs.
+ *          Bit flag values are used to allow OR operation to represent multiple supported modes.
+ */
+ enum vpu_output_mode {
+	VPU_OUTPUT_MODE_NONE        = 0,        /**< No output mode. */
+	VPU_OUTPUT_MODE_LINEAR      = 1 << 0,   /**< Linear output (e.g., YUV). */
+	VPU_OUTPUT_MODE_COMPRESSED  = 1 << 1,   /**< Compressed output (e.g., FBC). */
+	VPU_OUTPUT_MODE_MAX         = 0x7FFFFFFF
+};
 
 /**
  * @struct vpu_crop_t
@@ -391,6 +437,7 @@ typedef struct vpu_codec_cap_t {
 	unsigned int max_fps;                    /**< Maximum supported frames per second. */
 
 	enum vpu_bs_buffer_mode support_buffer_mode;        /**< Supported buffer modes. */
+	enum vpu_output_mode output_mode;                  /**< Supported output modes (linear/compressed, decoder only). */
 
 	int reserved[8];                        /**< Reserved padding for future use. */
 } vpu_codec_cap_t;
@@ -407,6 +454,7 @@ typedef struct vpu_capability_t {
 
 	unsigned int max_supported_instance;     /**< Maximum supported instance count. */
 	unsigned int available_instance;         /**< Available instance count. */
+	unsigned int opened_drv;				/**< Number of opened drivers. */
 
 	unsigned int drv_id;                      /**< encoder/decoder driver id */
 

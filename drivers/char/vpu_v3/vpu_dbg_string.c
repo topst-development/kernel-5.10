@@ -1,8 +1,8 @@
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
 /*
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc.
-* Contact: jayhouse@telechips.com
-*/
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_dbg_string.h"
 
@@ -13,6 +13,7 @@ const char *codec_name[] = {
 	CODEC_NAME_MPEG2,
 	CODEC_NAME_MPEG4,
 	CODEC_NAME_H263,
+	CODEC_NAME_DIVX,
 	CODEC_NAME_AVS,
 	CODEC_NAME_MJPEG,
 	CODEC_NAME_VP8,
@@ -98,6 +99,10 @@ const char *vpu_error_name[] = {
 	"RETCODE_QUEUEING_FAILURE", //25
 	"RETCODE_VPU_STILL_RUNNING",
 	"RETCODE_REPORT_NOT_READY",
+	"RETCODE_API_VERSION_MISMATCH", // 28
+	"RETCODE_INVALID_MAP_TYPE", // 29
+	"RETCODE_INSTANCE_MISMATCH_ON_PENDING_STATUS", // 30
+	"RETCODE_INSUFFICIENT_WORKBUF", // 32
 };
 
 const char *vpu_error_invalid = "INVALID ERROR_CODE";
@@ -143,17 +148,17 @@ const char *return_type_name[] = {
 	"VPU_RETCODE_CODEC_SPECOUT",
 	"VPU_RETCODE_REPORT_NOT_READY",
 	"VPU_RETCODE_MULTI_CODEC_EXIT_TIMEOUT",
-	"VPU_RETCODE_INFO_INSUFFICIENT_DATA"
+	"VPU_RETCODE_INFO_INSUFFICIENT_DATA",
+	"VPU_RETCODE_WRAP_AROUND",
 };
 
 const char *invalid_return_name = "INVALID_RETURN_TYPE";
-
 
 const char *vmgr_error_name(const int err_code)
 {
 	const char *ret_name = NULL;
 
-	if (err_code >= 0 && err_code <= RETCODE_REPORT_NOT_READY) {
+	if (err_code >= 0 && err_code <= RETCODE_INSUFFICIENT_WORKBUF) {
 		ret_name = vpu_error_name[err_code];
 	} else {
 		ret_name = vpu_error_invalid;
@@ -229,8 +234,9 @@ const char *vmgr_get_pmap_name(const int pmap_type)
 const char *vmgr_get_return_name(int ret_value)
 {
 	const char *ret_name = NULL;
+	int array_size = sizeof(return_type_name) / sizeof(return_type_name[0]);
 
-	if ((ret_value >= VPU_RETCODE_SUCCESS) && (ret_value < VPU_RETCODE_MAX)) {
+	if ((ret_value >= VPU_RETCODE_SUCCESS) && (ret_value < array_size)) {
 		ret_name  = return_type_name[ret_value];
 	} else {
 		ret_name = invalid_return_name;
@@ -246,5 +252,3 @@ EXPORT_SYMBOL(vmgr_get_optype_name);
 EXPORT_SYMBOL(vmgr_get_ip_name);
 EXPORT_SYMBOL(vmgr_get_pmap_name);
 EXPORT_SYMBOL(vmgr_get_return_name);
-
-

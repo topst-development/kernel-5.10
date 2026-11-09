@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef VPU_DLLIST_H
 #define VPU_DLLIST_H
@@ -10,17 +10,17 @@
 #include "vpu_linux_kernel.h"
 
 typedef struct vpu_dllist_node_tag {
-    struct vpu_dllist_node_tag *next;
-    struct vpu_dllist_node_tag *prev;
+	struct vpu_dllist_node_tag *next;
+	struct vpu_dllist_node_tag *prev;
 } vpu_dllist_node_t;
 
 #define VDLLIST_MAX_NAME	64
 typedef struct vpu_dllist_tag {
-    char name[VDLLIST_MAX_NAME];
-    struct mutex mutex;
-    vpu_dllist_node_t *head;
-    vpu_dllist_node_t *tail;
-    unsigned int count;
+	char name[VDLLIST_MAX_NAME];
+	struct mutex mutex;
+	vpu_dllist_node_t *head;
+	vpu_dllist_node_t *tail;
+	unsigned int count;
 } vpu_dllist_t;
 
 //node functions

@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 
@@ -72,7 +72,8 @@ static int tcc_jpu_enc_l(vpu_accesspoint_t *vpu_ap, int Op, codec_handle_t *pHan
 
 static int jmgr_internal_handler(void)
 {
-	int ret, ret_code = RETCODE_INTR_DETECTION_NOT_ENABLED;
+	long ret;
+	int ret_code = RETCODE_INTR_DETECTION_NOT_ENABLED;
 	vpu_mgr_t *mgr_ctx = jpu_mgr_ctx;
 
 	if (mgr_ctx != NULL) {
@@ -448,6 +449,24 @@ static int jmgr_dec_init(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_info_t
 	pDecInit->m_uiDecOptFlags |= (1 << 26);
 #endif
 
+	// Enable 4K alignment for frame buffer U,V planes when dma-buf id is enabled
+	if (arg_init_in->enable_dma_buf_id == 1U) {
+		pDecInit->m_uiDecOptFlags |= JPU_ENABLE_FRAMEBUFFER_4K_ALIGN;
+		dlog_jpu("[id:%u] set JPU_ENABLE_FRAMEBUFFER_4K_ALIGN (dma-buf id enabled)", drv_id);
+	}
+
+	if (arg_init_in->dec_opt_flags > 0) {
+	if ((arg_init_in->dec_opt_flags & VDEC_V3_ENABLE_ALIGN_WIDTH_32) != 0) {
+		pDecInit->m_uiDecOptFlags |= JPU_ENABLE_ALIGN_WIDTH_32;
+			dlog_jpu("[id:%u] set ALIGN_WIDTH_32_ENABLE", drv_id);
+		}
+
+		if ((arg_init_in->dec_opt_flags & VDEC_V3_FRAMEBUFFER_4K_ALIGN) != 0) {
+			pDecInit->m_uiDecOptFlags |= JPU_ENABLE_FRAMEBUFFER_4K_ALIGN;
+			dlog_jpu("[id:%u] set JPU_ENABLE_FRAMEBUFFER_4K_ALIGN", drv_id);
+		}
+	}
+
 	if (arg_init_in->output_format == VPU_OUTPUT_LINEAR_NV12) {
 		pDecInit->m_iCbCrInterleaveMode = 1U;
 	}
@@ -517,7 +536,9 @@ static int jmgr_dec_seqheader(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_i
 	jpu_c6_dec_papam_t *ip_param = (jpu_c6_dec_papam_t *)drv_info->ip_param;
 
 	jpu_dec_initial_info_t *pDecInitialInfo = &ip_param->dec_initialInfo;
+#if defined(ENABLE_SEQHEADER_BUFFER_CHANGE)
 	jpu_dec_input_t *pDecInput = &ip_param->seq_input;
+#endif
 
 	vdec_v3_seqheader_t *arg_seqheader = (vdec_v3_seqheader_t *)cmd_info->args;
 	vdec_v3_seqheader_in_t *arg_seqheader_in = &arg_seqheader->input;
@@ -692,32 +713,28 @@ static int jmgr_dec_user_framebuffer(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vp
 	pDecBuffer->m_iFrameBufferCount = input->frame_buffer_count;
 	for (buffer_idx = 0; buffer_idx < input->frame_buffer_count; buffer_idx++) {
 		phys_addr_t paddr = 0U;
-		void *vaddr = NULL;
 		unsigned int size = 0U;
 
 		paddr = (phys_addr_t)input->frameBuffer[buffer_idx][VPU_FRAMEBUFFER_Y].framebuffer[VPU_PA];
 		size = input->frameBuffer[buffer_idx][VPU_FRAMEBUFFER_Y].size;
-		vaddr = (void *) vetc_ioremap((phys_addr_t) paddr, PAGE_ALIGN(size));
 
 		pDecBuffer->m_addrFrameBuffer[PA][buffer_idx][COMP_Y] = (codec_addr_t)paddr;
-		pDecBuffer->m_addrFrameBuffer[VA][buffer_idx][COMP_Y] = (codec_addr_t)vaddr;
-		detail_jpu("[id:%u] Y buffer %d, paddr:0x%x, vaddr:0x%x, size:%u", drv_id, buffer_idx, paddr, vaddr, size);
+		pDecBuffer->m_addrFrameBuffer[VA][buffer_idx][COMP_Y] = (codec_addr_t)0;
+		detail_jpu("[id:%u] Y buffer %d, paddr:0x%x, vaddr:0x%x, size:%u", drv_id, buffer_idx, paddr, 0, size);
 
 		paddr = (phys_addr_t)input->frameBuffer[buffer_idx][VPU_FRAMEBUFFER_CB].framebuffer[VPU_PA];
 		size = input->frameBuffer[buffer_idx][VPU_FRAMEBUFFER_CB].size;
-		vaddr = (void *) vetc_ioremap((phys_addr_t) paddr, PAGE_ALIGN(size));
 
 		pDecBuffer->m_addrFrameBuffer[PA][buffer_idx][COMP_U] = (codec_addr_t)paddr;
-		pDecBuffer->m_addrFrameBuffer[VA][buffer_idx][COMP_U] = (codec_addr_t)vaddr;
-		detail_jpu("[id:%u] CB buffer %d, paddr:0x%x, vaddr:0x%x, size:%u", drv_id, buffer_idx, paddr, vaddr, size);
+		pDecBuffer->m_addrFrameBuffer[VA][buffer_idx][COMP_U] = (codec_addr_t)0;
+		detail_jpu("[id:%u] CB buffer %d, paddr:0x%x, vaddr:0x%x, size:%u", drv_id, buffer_idx, paddr, 0, size);
 
 		paddr = (phys_addr_t)input->frameBuffer[buffer_idx][VPU_FRAMEBUFFER_CR].framebuffer[VPU_PA];
 		size = input->frameBuffer[buffer_idx][VPU_FRAMEBUFFER_CB].size;
-		vaddr = (void *) vetc_ioremap((phys_addr_t) paddr, PAGE_ALIGN(size));
 
 		pDecBuffer->m_addrFrameBuffer[PA][buffer_idx][COMP_V] = (codec_addr_t)paddr;
-		pDecBuffer->m_addrFrameBuffer[VA][buffer_idx][COMP_V] = (codec_addr_t)vaddr;
-		detail_jpu("[id:%u] CR buffer %d, paddr:0x%x, vaddr:0x%x, size:%u", drv_id, buffer_idx, paddr, vaddr, size);
+		pDecBuffer->m_addrFrameBuffer[VA][buffer_idx][COMP_V] = (codec_addr_t)0;
+		detail_jpu("[id:%u] CR buffer %d, paddr:0x%x, vaddr:0x%x, size:%u", drv_id, buffer_idx, paddr, 0, size);
 	}
 
 	detail_jpu("[id:%u] JPU_DEC_REG_FRAME_BUFFER3 in", drv_id);
@@ -750,20 +767,15 @@ static int jmgr_dec_decode(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_info
 	pDecInput->m_BitstreamDataAddr[VPU_KVA] = arg_decode_in->bitstream_addr[VPU_KVA];
 	pDecInput->m_iBitstreamDataSize = arg_decode_in->bitstream_size;
 
+
+	detail_jpu("[id:%u] JPU_DEC_DECODE, bitstream 0x%x/0x%x, size:%u", drv_id, pDecInput->m_BitstreamDataAddr[VPU_PA], pDecInput->m_BitstreamDataAddr[VPU_KVA], pDecInput->m_iBitstreamDataSize);
 	retDec = tcc_jpu_dec_l(vpu_ap, JPU_DEC_DECODE, (codec_handle_t *)&pHandle, (void *)pDecInput, (void *)pDecOutput);
 	detail_jpu("[id:%u] JPU_DEC_DECODE, ret:%d", drv_id, retDec);
 
 	ret = jmgr_convert_returnType(retDec);
 
 	if (ret == RETCODE_SUCCESS) {
-		arg_decode_out->display_out[VPU_PA][VPU_COMP_Y] = NULL;
-		arg_decode_out->display_out[VPU_PA][VPU_COMP_U] = NULL;
-		arg_decode_out->display_out[VPU_PA][VPU_COMP_V] = NULL;
-
-		arg_decode_out->display_out[VPU_KVA][VPU_COMP_Y] = NULL;
-		arg_decode_out->display_out[VPU_KVA][VPU_COMP_U] = NULL;
-		arg_decode_out->display_out[VPU_KVA][VPU_COMP_V] = NULL;
-
+		/* For JPU, decoded_out and display_out are the same */
 		arg_decode_out->decoded_out[VPU_PA][VPU_COMP_Y] = pDecOutput->m_pCurrOut[VPU_PA][0];
 		arg_decode_out->decoded_out[VPU_PA][VPU_COMP_U] = pDecOutput->m_pCurrOut[VPU_PA][1];
 		arg_decode_out->decoded_out[VPU_PA][VPU_COMP_V] = pDecOutput->m_pCurrOut[VPU_PA][2];
@@ -772,7 +784,17 @@ static int jmgr_dec_decode(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_info
 		arg_decode_out->decoded_out[VPU_KVA][VPU_COMP_U] = pDecOutput->m_pCurrOut[VPU_KVA][1];
 		arg_decode_out->decoded_out[VPU_KVA][VPU_COMP_V] = pDecOutput->m_pCurrOut[VPU_KVA][2];
 
+		/* Copy decoded_out to display_out for DMA-BUF creation */
+		arg_decode_out->display_out[VPU_PA][VPU_COMP_Y] = pDecOutput->m_pCurrOut[VPU_PA][0];
+		arg_decode_out->display_out[VPU_PA][VPU_COMP_U] = pDecOutput->m_pCurrOut[VPU_PA][1];
+		arg_decode_out->display_out[VPU_PA][VPU_COMP_V] = pDecOutput->m_pCurrOut[VPU_PA][2];
+
+		arg_decode_out->display_out[VPU_KVA][VPU_COMP_Y] = pDecOutput->m_pCurrOut[VPU_KVA][0];
+		arg_decode_out->display_out[VPU_KVA][VPU_COMP_U] = pDecOutput->m_pCurrOut[VPU_KVA][1];
+		arg_decode_out->display_out[VPU_KVA][VPU_COMP_V] = pDecOutput->m_pCurrOut[VPU_KVA][2];
+
 		arg_decode_out->out_info.display_idx = pDecOutput->m_DecOutInfo.m_iDispOutIdx;
+		arg_decode_out->out_info.decoded_idx = pDecOutput->m_DecOutInfo.m_iDispOutIdx;
 		arg_decode_out->out_info.decoded_status = vmgr_convert_decoding_status(pDecOutput->m_DecOutInfo.m_iDecodingStatus);
 		arg_decode_out->out_info.display_status = VPU_DISP_STAT_SUCCESS;
 		arg_decode_out->out_info.num_of_err_mbs = pDecOutput->m_DecOutInfo.m_iNumOfErrMBs;
@@ -927,6 +949,14 @@ static int jmgr_decode_process(void *vpu_private, enum vpu_cmd_type cmd, vpu_cmd
 	}
 	break;
 
+	case VPU_CMD_DEC_BUF_FLAG_CLEAR:
+	case VPU_CMD_DEC_FLUSH:
+	case VPU_CMD_DEC_DRAIN:
+	{
+		dlog_jpu("[id:%u] JPEG decoder does not support this command(%d)", drv_id, cmd);
+	}
+	break;
+
 	case VPU_CMD_DEC_CLOSE:
 	{
 		ret = jmgr_dec_close(mgr_ctx, cmd_info, drv_info);
@@ -943,6 +973,23 @@ static int jmgr_decode_process(void *vpu_private, enum vpu_cmd_type cmd, vpu_cmd
 
 	ret = vmgr_convert_retcode(ret);
 	return ret;
+}
+
+static int jmgr_get_width_alignment(vpu_drv_info_t *drv_info)
+{
+	int width_align = 16; // Default 16 alignment
+
+	// Check if 32 width alignment is enabled (only when context is available)
+	if (drv_info->op_type == VPU_OP_TYPE_DEC && drv_info->ip_param != NULL) {
+		jpu_c6_dec_papam_t *ip_param = (jpu_c6_dec_papam_t *)drv_info->ip_param;
+		jpu_dec_init_t *pDecInit = &ip_param->dec_init;
+
+		if ((pDecInit->m_uiDecOptFlags & JPU_ENABLE_ALIGN_WIDTH_32) != 0) {
+			width_align = 32;
+		}
+	}
+
+	return width_align;
 }
 
 static int jmgr_get_buffer_size(void *vpu_private, enum vmgr_buffer_type buf_type, vpu_drv_info_t *drv_info)
@@ -984,41 +1031,55 @@ static int jmgr_get_buffer_size(void *vpu_private, enum vmgr_buffer_type buf_typ
 	//it is called after the seq header initialization is complete and the result is passed to the output of the seq header.
 	case VMGR_BUF_Y:
 	{
-		//jpu_c6_dec_papam_t *ip_param = (jpu_c6_dec_papam_t *)drv_info->ip_param;
-		//jpu_dec_init_t *pDecInit = &ip_param->dec_init;
-		//drv_info->initial_info.mjpg_spec_info.mjpg_source_format;
+		int width_align = jmgr_get_width_alignment(drv_info);
+		int width_aligned = ALIGNED_BUFF(drv_info->initial_info.pic_width, width_align);
 
-		size = ALIGNED_BUFF((drv_info->initial_info.pic_width * drv_info->initial_info.pic_height), 4096u);
+		size = ALIGNED_BUFF((width_aligned * drv_info->initial_info.pic_height), 4096u);
 	}
 	break;
 
 	case VMGR_BUF_CB:
 	{
-		jpu_c6_dec_papam_t *ip_param = (jpu_c6_dec_papam_t *)drv_info->ip_param;
-		jpu_dec_init_t *pDecInit = &ip_param->dec_init;
+		int width_align = jmgr_get_width_alignment(drv_info);
+		int width_aligned = ALIGNED_BUFF(drv_info->initial_info.pic_width, width_align);
 
+		if (drv_info->ip_param != NULL) {
+			jpu_c6_dec_papam_t *ip_param = (jpu_c6_dec_papam_t *)drv_info->ip_param;
+			jpu_dec_init_t *pDecInit = &ip_param->dec_init;
 
-		if (pDecInit->m_iCbCrInterleaveMode == 1U) {
-			//nv12
-			size = ALIGNED_BUFF(((drv_info->initial_info.pic_width * drv_info->initial_info.pic_height) / 2), 4096u);
+			if (pDecInit->m_iCbCrInterleaveMode == 1U) {
+				//nv12
+				size = ALIGNED_BUFF(((width_aligned * drv_info->initial_info.pic_height) / 2), 4096u);
+			} else {
+				//yuuv420
+				size = ALIGNED_BUFF(((width_aligned * drv_info->initial_info.pic_height) / 4), 4096u);
+			}
 		} else {
-			//yuuv420
-			size = ALIGNED_BUFF(((drv_info->initial_info.pic_width * drv_info->initial_info.pic_height) / 4), 4096u);
+			// Default to YUV420 when context is not available
+			size = ALIGNED_BUFF(((width_aligned * drv_info->initial_info.pic_height) / 4), 4096u);
 		}
 	}
 	break;
 
 	case VMGR_BUF_CR:
 	{
-		jpu_c6_dec_papam_t *ip_param = (jpu_c6_dec_papam_t *)drv_info->ip_param;
-		jpu_dec_init_t *pDecInit = &ip_param->dec_init;
+		int width_align = jmgr_get_width_alignment(drv_info);
+		int width_aligned = ALIGNED_BUFF(drv_info->initial_info.pic_width, width_align);
 
-		if (pDecInit->m_iCbCrInterleaveMode == 1U) {
-			//nv12
-			size = 0;
+		if (drv_info->ip_param != NULL) {
+			jpu_c6_dec_papam_t *ip_param = (jpu_c6_dec_papam_t *)drv_info->ip_param;
+			jpu_dec_init_t *pDecInit = &ip_param->dec_init;
+
+			if (pDecInit->m_iCbCrInterleaveMode == 1U) {
+				//nv12
+				size = 0;
+			} else {
+				//yuuv420
+				size = ALIGNED_BUFF(((width_aligned * drv_info->initial_info.pic_height) / 4), 4096u);
+			}
 		} else {
-			//yuuv420
-			size = ALIGNED_BUFF(((drv_info->initial_info.pic_width * drv_info->initial_info.pic_height) / 4), 4096u);
+			// Default to YUV420 when context is not available
+			size = ALIGNED_BUFF(((width_aligned * drv_info->initial_info.pic_height) / 4), 4096u);
 		}
 	}
 	break;
@@ -1054,7 +1115,8 @@ static vpu_ip_module_t jpu_module = {
 	.ip_type = VPU_IP_JPU_C6,
 	.cq_type = VPU_CQ_LEGACY,
 	.cq_depth = 0,
-	.buffer_mode = VPU_BS_MODE_LINEARBUFFR,
+	.buffer_mode = VPU_BS_MODE_LINEARBUFFER,
+	.output_mode = VPU_OUTPUT_MODE_LINEAR,
 	.internal_timeout_ms = 200,
 	.enc_param_size = sizeof(jpu_c6_enc_papam_t),
 	.dec_param_size = sizeof(jpu_c6_dec_papam_t),
@@ -1148,6 +1210,6 @@ MODULE_SOFTDEP("pre: vpu_lib jpu_lib hevc_lib vpu_4k_d2_lib vpu_hevc_enc_lib vpu
 
 MODULE_AUTHOR("Telechips.");
 MODULE_DESCRIPTION("TCC jpu manager");
-MODULE_LICENSE("Dual BSD/GPL"); 
+MODULE_LICENSE("Dual BSD/GPL");
 
 #endif //ENABLE_VPU_DRV_JPU_C6

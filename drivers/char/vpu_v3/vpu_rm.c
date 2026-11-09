@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include <linux/init.h>
 #include <linux/kernel.h>
@@ -425,9 +425,13 @@ static u32 vrm_find_vswm_size_by_idx(s32 idx)
 			size = VPU_WORK_BUF_SIZE;
 			break;
 		default:
-			if (maxcnt_enc == 0) {
-				maxcnt_enc = 1;
+
+#if (VPU_ENC_MAX_CNT == 0)
+			// Ensure maxcnt_enc is at least 1 to avoid division by zero in range check
+			if (maxcnt_enc == 0U) {
+				maxcnt_enc = 1U;
 			}
+#endif
 			if ((uidx >= eseqh0) && (uidx < (eseqh0 + maxcnt_enc))) {
 				size = VPU_ENC_HEADER_BUF_SIZE;
 			} else if ((uidx >= dusrdat0) && (uidx < (dusrdat0 + maxcnt_dec))) {
@@ -983,10 +987,12 @@ EXPORT_SYMBOL(vrm_release_info);
 
 		if (idx_paired >= 0) {
 			info_paired = vrm_find_vinfo_by_vidx(idx_paired);
-			used_size_paired = info_paired->used;
+			if (info_paired != NULL) {
+				used_size_paired = info_paired->used;
 
-			V_DBG(VPU_DBG_MEMORY, "paired, idx_paired:%d, rear:%d flags:0x%x, used:0x%x(≈%d MB) , pmap size:0x%x(≈%d MB)",
-				 idx_paired, vrm_is_vrearend(info_paired), info_paired->flags, info_paired->used, BYTE_TO_MB(info_paired->used), info_paired->size, BYTE_TO_MB(info_paired->size));
+				V_DBG(VPU_DBG_MEMORY, "paired, idx_paired:%d, rear:%d flags:0x%x, used:0x%x(≈%d MB) , pmap size:0x%x(≈%d MB)",
+					 idx_paired, vrm_is_vrearend(info_paired), info_paired->flags, info_paired->used, BYTE_TO_MB(info_paired->used), info_paired->size, BYTE_TO_MB(info_paired->size));
+			}
 		}
 	}
 
@@ -1111,14 +1117,18 @@ EXPORT_SYMBOL(vrm_release_info);
 	return 0;
 }
 
-static s32 vrm_free_procmem(vputype type)
+/*
+ * @brief: free main video memory area
+ * @param type: vpu type
+ * @return: 0 if success, negative error code if failed
+ */
+static s32 vrm_free_procmem_main(vputype type)
 {
 	s32 idx = (s32) type;
 	u32 ip = 0;
 	s32 i = 0;
 
 	struct vrm *info = NULL;
-	struct vrm *swinfo = NULL;
 	struct free_entry *entry = NULL;
 
 	if ((idx < (s32)VPU_DEC) || (idx >= (s32)VPU_MAX)) {
@@ -1201,6 +1211,31 @@ static s32 vrm_free_procmem(vputype type)
 	if (info->rc > 0U) {
 		--info->rc;
 	}
+	return 0;
+}
+
+/*
+ * @brief: free video_sw memory area
+ * @param type: vpu type
+ * @return: 0 if success, negative error code if failed
+ */
+static s32 vrm_free_procmem_sw(vputype type)
+{
+	s32 idx = (s32) type;
+	u32 ip = 0;
+	struct vrm *info = NULL;
+	struct vrm *swinfo = NULL;
+
+	if ((idx < (s32)VPU_DEC) || (idx >= (s32)VPU_MAX)) {
+		return -EFAULT;
+	}
+
+	info = vrm_find_vinfo_by_vidx(idx);
+	if (info == NULL) {
+		return -EFAULT;
+	}
+
+	ip = info->ip;
 
 	/*
 	* To free video_sw memory used for one of encoders or decoders.
@@ -1224,39 +1259,7 @@ static s32 vrm_free_procmem(vputype type)
 		swinfo->rc,
 		swinfo->ip
 	);
-#if 0
-	if (swinfo->rc == 0U) {
-		V_DBG(VPU_DBG_ERROR, "vswm has not used for vpu-%d.", idx);
-		return -EFAULT;
-	}
 
-	if (swinfo->rc > 0U) {
-		--swinfo->rc;
-		if (swinfo->rc > 0U) {
-			/* should not happen */
-			V_DBG(VPU_DBG_ERROR,
-				"the same vswm is used for other vpu device.");
-			return EFAULT;
-		}
-	}
-
-	swinfo->pa -= swinfo->used;
-	swinfo->used -= swinfo->size;
-
-	if ((swinfo->base != swinfo->pa) ||
-		(swinfo->used != 0U)) {
-		V_DBG(
-			VPU_DBG_ERROR,
-			"vswm-%d failed to be freed (base=0x%lx, pa=0x%lx, size=%lu, used=%lu).",
-			idx,
-			swinfo->base,
-			swinfo->pa,
-			swinfo->size,
-			swinfo->used
-		);
-		return -EFAULT;
-	}
-#else
 	if (swinfo->rc != 0U) {
 		if (swinfo->rc > 0U) {
 			--swinfo->rc;
@@ -1285,12 +1288,21 @@ static s32 vrm_free_procmem(vputype type)
 			return -EFAULT;
 		}
 	}
-#endif
+
 	/*
 	 * To free video ip used.
 	 */
-	swinfo = vrm_find_vswminfo_by_vidx(
-		((ip > INT_MAX_U) ? INT_MAX_S : ((int)ip)));
+	if (ip == VRM_DATA_NA) {
+		V_DBG(VPU_DBG_MEMORY, "already released (ip NA) for vpu-%d.", idx);
+		return 0;
+	}
+
+	if (ip > INT_MAX_U) {
+		V_DBG(VPU_DBG_ERROR, "invalid ip value (0x%x) for vpu-%d.", ip, idx);
+		return -EFAULT;
+	}
+
+	swinfo = vrm_find_vswminfo_by_vidx((s32)ip);
 	if (swinfo == NULL) {
 		return -EFAULT;
 	}
@@ -1307,39 +1319,7 @@ static s32 vrm_free_procmem(vputype type)
 		swinfo->rc,
 		swinfo->ip
 	);
-#if 0
-	if (swinfo->rc == 0U) {
-		V_DBG(VPU_DBG_ERROR, "video ip  has not used for vpu-%d.", idx);
-		return -EFAULT;
-	}
 
-	if (swinfo->rc > 0U) {
-		--swinfo->rc;
-		if (swinfo->rc > 0U) {
-			V_DBG(VPU_DBG_ERROR,
-				"video ip is used for other vpu device.");
-			return 0;
-		}
-	}
-
-	swinfo->pa -= swinfo->used;
-	swinfo->used -= swinfo->size;
-
-	if ((swinfo->base != swinfo->pa) ||
-	   (swinfo->used != 0U)) {
-		V_DBG(
-			VPU_DBG_ERROR,
-			"vswm-%d failed to be freed (base=0x%lx, pa=0x%lx, size=%lu, used=%lu).",
-			idx,
-			swinfo->base,
-			swinfo->pa,
-			swinfo->size,
-			swinfo->used
-		);
-		return -EFAULT;
-	}
-
-#else
 	if (swinfo->rc != 0U) {
 		if (swinfo->rc > 0U) {
 			--swinfo->rc;
@@ -1367,8 +1347,22 @@ static s32 vrm_free_procmem(vputype type)
 		}
 	}
 
-#endif
 	return 0;
+}
+
+static s32 vrm_free_procmem(vputype type)
+{
+	s32 ret = 0;
+
+	/* Process main info first */
+	ret = vrm_free_procmem_main(type);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Process swinfo regardless of main info count */
+	ret = vrm_free_procmem_sw(type);
+	return ret;
 }
 
 s32 vrm_get_freemem(s32 idx)
@@ -1594,7 +1588,6 @@ void vrm_clear_instance(s32 idx)
 		V_DBG(VPU_DBG_ERROR, "Invaild instance number.");
 	}
 }
-//*/
 
 #define vrm_get_order(info) \
 	(((info)->groups == VRM_DATA_NA) ? 2 : (vrm_is_shared(info) ? 1 : 0))
@@ -1895,7 +1888,7 @@ int vrm_probe(struct platform_device *pdev)
 
 	for (i = 0; i < MAX_VRM_GROUPS; i++) {
 		entry = &secure_area_tb[i];
-		(void)sprintf(entry->info.name, "secure_area%d", (s32)i + 1);
+		(void)snprintf(entry->info.name, VRM_NAME_LEN, "secure_area%d", (s32)i + 1);
 		entry->info.base = VRM_FREED;
 		entry->info.groups = VRM_DATA_NA;
 	}
@@ -1932,7 +1925,6 @@ int vrm_probe(struct platform_device *pdev)
 
 		//s32 len;
 		u64 string_max_length;
-		u64 string_copy_length;
 
 		u64 groups = 0;
 		u32 flags = 0;
@@ -2019,19 +2011,12 @@ int vrm_probe(struct platform_device *pdev)
 		entry = &vrm_tb[(s32)MAX_VRMS - num_vrms_left];
 		--num_vrms_left;
 
-		string_max_length = sizeof(entry->info.name) - 1;
-		string_copy_length = strlen(name) < string_max_length ? strlen(name) : string_max_length;
-
-		if (string_copy_length > 0) {
-			if (strncpy(entry->info.name, name, string_copy_length) == NULL) {
-				V_DBG(VPU_DBG_ERROR,
-					"VPU failed to get %s", entry->info.name);
-				return -EFAULT;
-			}
-			entry->info.name[string_copy_length] = '\0';
+		string_max_length = sizeof(entry->info.name);
+		if (string_max_length > 0U) {
+			(void)snprintf(entry->info.name, string_max_length, "%s", name);
+		} else {
+			entry->info.name[0] = '\0';
 		}
-
-		entry->info.name[VRM_NAME_LEN-1] = '\0';
 		entry->info.base = base;
 		entry->info.size = size;
 		entry->info.groups = (u32) groups;
@@ -2488,4 +2473,3 @@ unsigned int vmem_get_freemem_size(vputype type)
 {
 	return vmem_get_free_memory(type);
 }
-//*/

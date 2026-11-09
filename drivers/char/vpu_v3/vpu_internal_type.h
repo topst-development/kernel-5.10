@@ -1,16 +1,20 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef VPU_INTERNAL_TYPE_H
 #define VPU_INTERNAL_TYPE_H
+
+#include <linux/atomic.h>
+#include <linux/wait.h>
 
 #include <video/telechips/TCCxxxx_VPU_CODEC_COMMON.h>
 
 #define VPU_DRV_ID_MAX			(32U)
 #define INVALID_DRV_ID			(0xFF) //An ID value used to represent uninitialized driver IDs or invalid IDs.
+#define VPU_CMD_POOL_MAX_SIZE		(16U) //Maximum number of command nodes in the pool
 
 //A feature to avoid pending issues with interlace frame
 #define ENABLE_INTERLACE_DELAY_PROCESS //default enabled
@@ -171,7 +175,6 @@ typedef struct vpu_pmap_alloc_info_t {
 	int num_of_bitstream_buffers;
 	int bitstream_buffer_index;
 	int size_of_bitstream_buffer;
-	int bitstream_safearea_size; //safe area size in ringbuffer
 
 	vpu_pmap_info_t bitwork_buf;
 
@@ -182,10 +185,13 @@ typedef struct vpu_pmap_alloc_info_t {
 	vpu_pmap_info_t frame_buf;
 
 	//decoder only
+	vpu_pmap_info_t mvcol_buf; //not for 4kd2, jpu
 	vpu_pmap_info_t spspps_buf; //avc, mvc only
 	vpu_pmap_info_t userdata_buf;
 	vpu_pmap_info_t slice_buf; //avc, mvc only
 	vpu_pmap_info_t mbdata_buf; //for vp8
+
+	vpu_pmap_info_t seqhead_bitstream_buf; // Keep sequence header's bitstream buffer for JPU to reference. Unmapped on close.
 } vpu_pmap_alloc_info_t;
 
 //a structure in which VPU enc/dec, vpu_mgr, and each vpu's IP managers share information
@@ -287,6 +293,14 @@ typedef struct vpu_drv_info_t {
 	enum vpu_frame_skip_mode internal_skip_mode;
 
 	/**
+	 * @brief Frame skip mode for immediate forwarding during delay processing in ringbuffer mode.
+	 *
+	 * This variable stores the frame skip mode that should be immediately forwarded to the decoder
+	 * when avoid pending delay processing is active in ringbuffer mode, bypassing the normal delay queue.
+	 */
+	enum vpu_frame_skip_mode forward_skip_mode;
+
+	/**
 	 * @brief Width of the display used to detect resolution changes.
 	 */
 	int display_width;
@@ -296,7 +310,7 @@ typedef struct vpu_drv_info_t {
 	 */
 	int display_height;
 
-#if defined(ENABLE_INTERLACE_DELAY_PROCESS)
+	//#if defined(ENABLE_INTERLACE_DELAY_PROCESS)
 	unsigned int enable_interlace_delay_proc; //Whether delay processing for interlace handling is enabled or disabled is determined based on the user's choice.
 	unsigned int detected_interlace; //when interlace decoding is detected, it is set to 1.
 	unsigned int enable_avoid_pending; //If detected_interlace is 1, the process for avoid_pending starts from the first field of the next interlace.
@@ -308,7 +322,23 @@ typedef struct vpu_drv_info_t {
 
 	vpu_dllist_t *delay_queue;
 	void *temp_decoding_result; //Temporary storage of results after the pending state is resolved.
-#endif
+	//#endif
+
+	/**
+	 * @brief Previous bitstream buffer information for reusing input buffers.
+	 *
+	 * These fields store the address and size of the previous bitstream buffers
+	 * that were used before the current input. They are provided for cases where
+	 * the user needs to reuse the input buffer that was used before the current input.
+	 * prev_bitstream_buf_addr/size: first previous buffer
+	 * prev_bitstream_buf2_addr/size: second previous buffer
+	 */
+	vpu_addr_t prev_bitstream_buf_addr;
+	unsigned int prev_bitstream_buf_size;
+
+	vpu_addr_t prev_bitstream_buf2_addr;
+	unsigned int prev_bitstream_buf2_size;
+
 
 	/**
 	 * @brief For debugging purposes: last processing command in manager.
@@ -329,7 +359,17 @@ typedef struct vpu_drv_info_t {
 	 * @brief For debugging purposes: command processing time.
 	 */
 	long cmd_proc_time_us;
+
+	/**
+	 * @brief Manager thread(s) hold this >0 while running decode/encode for this instance.
+	 */
+	atomic_t cmd_op_active;
+
+	wait_queue_head_t cmd_idle_wq;
 } vpu_drv_info_t;
+
+//Flag to convert decode result to drain result
+#define VPU_CMD_FLAG_DRAIN_AS_DECODE 	(0x01)
 
 //command structure from enc/dec driver to vpu_mgr
 typedef struct vpu_cmd_t {
@@ -348,6 +388,8 @@ typedef struct vpu_cmd_t {
 
 	vpu_drv_poll_t *poll_data;
 	vpu_drv_info_t *drv_info; //each driver's information
+
+	unsigned int flags;
 } vpu_cmd_t;
 
 typedef struct vdec_v3_ringbuff_get_info_t {

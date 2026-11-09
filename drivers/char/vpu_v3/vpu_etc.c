@@ -1,10 +1,11 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
+#include "vpu_devices.h"
 #include "vpu_etc.h"
 #include "vpu_rm.h"
 #include "vpu_dbg_string.h"
@@ -30,6 +31,19 @@ int vetc_GetTimediff_ms(struct timeval time1, struct timeval time2)
 }
 EXPORT_SYMBOL(vetc_GetTimediff_ms);
 #endif
+
+unsigned long get_current_time_us(void)
+{
+	ktime_t now;
+	unsigned long current_time_us;
+
+	now = ktime_get();
+	current_time_us = (unsigned long) ktime_to_us(now);
+
+	return current_time_us;
+}
+EXPORT_SYMBOL(get_current_time_us);
+
 
 //enum vpu_ip_type of vpu_internal_type.h
 u8 vetc_reg_readb(int vpu_ip, u32 raw_base, void *ioaddr, int offset)
@@ -101,24 +115,23 @@ void vetc_reg_write(void *base_addr, unsigned int offset, unsigned int data)
 }
 EXPORT_SYMBOL(vetc_reg_write);
 
-#undef DEBUG_DUMP
 void vetc_dump_reg_all(char *base_addr, unsigned char *str)
 {
-#ifdef DEBUG_DUMP
 	unsigned int i = 0;
 
-	V_DBG(VPU_DBG_REG_DUMP, "%s", str);
-	while (i < 0x200) {
-		V_DBG(VPU_DBG_REG_DUMP,
-			"0x%8p : 0x%8x 0x%8x 0x%8x 0x%8x",
-			base_addr + i,
-			vetc_reg_read(base_addr, i+0x0),
-			vetc_reg_read(base_addr, i+0x4),
-			vetc_reg_read(base_addr, i+0x8),
-			vetc_reg_read(base_addr, i+0xC));
-		i += 0x10;
+	if (vpu_dbg_get_mask() & VPU_DBG_REG_DUMP) {
+		V_DBG(VPU_DBG_REG_DUMP, "%s", str);
+		while (i < 0x200) {
+			V_DBG(VPU_DBG_REG_DUMP,
+				"0x%8p : 0x%8x 0x%8x 0x%8x 0x%8x",
+				base_addr + i,
+				vetc_reg_read(base_addr, i+0x0),
+				vetc_reg_read(base_addr, i+0x4),
+				vetc_reg_read(base_addr, i+0x8),
+				vetc_reg_read(base_addr, i+0xC));
+			i += 0x10;
+		}
 	}
-#endif
 }
 EXPORT_SYMBOL(vetc_dump_reg_all);
 
@@ -134,19 +147,19 @@ void vetc_reg_init(char *base_addr)
 		i += 0x10U;
 	}
 
-// To confirm if value are initialized!!
-#ifdef DEBUG_DUMP
-	while (i < 0x200U) {
-		V_DBG(VPU_DBG_REG_DUMP,
-			"0x%8x : 0x%8x 0x%8x 0x%8x 0x%8x",
+	if (vpu_dbg_get_mask() & VPU_DBG_REG_DUMP) {
+		i = 0;
+		while (i < 0x200U) {
+			V_DBG(VPU_DBG_REG_DUMP,
+				"0x%8x : 0x%8x 0x%8x 0x%8x 0x%8x",
 				base_addr + i,
 				vetc_reg_read(base_addr, i+0x0U),
 				vetc_reg_read(base_addr, i+0x4U),
 				vetc_reg_read(base_addr, i+0x8U),
 				vetc_reg_read(base_addr, i+0xCU));
-		i += 0x10U;
+			i += 0x10U;
+		}
 	}
-#endif
 }
 EXPORT_SYMBOL(vetc_reg_init);
 
@@ -243,6 +256,68 @@ char *vetc_strncpy(char *dest, const char *src, int len)
 }
 EXPORT_SYMBOL(vetc_strncpy);
 
+unsigned int vetc_get_chip_name(void)
+{
+	unsigned int chip_name = 0;
+	chip_name = (unsigned int)get_chip_name();
+
+	return chip_name;
+}
+EXPORT_SYMBOL(vetc_get_chip_name);
+
+unsigned int vetc_get_chip_family(void)
+{
+	unsigned int chip_family = 0;
+	chip_family = (unsigned int)get_chip_family();
+
+	return chip_family;
+}
+EXPORT_SYMBOL(vetc_get_chip_family);
+
+unsigned int vetc_get_chip_rev(void)
+{
+	unsigned int chip_rev = 0;
+	chip_rev = (unsigned int)get_chip_rev();
+
+	return chip_rev;
+}
+EXPORT_SYMBOL(vetc_get_chip_rev);
+
+int vetc_check_ip_enabled(const char *mgr_name)
+{
+	int ret = 0;
+	unsigned int chip_name;
+	unsigned int chip_rev;
+	unsigned int chip_family;
+
+	chip_family = vetc_get_chip_family();
+	chip_name = vetc_get_chip_name();
+	chip_rev = vetc_get_chip_rev();
+
+	V_DBG(VPU_DBG_DETAIL, "This board chip name is TCC0x%04x(rev:0x%02x, 0x%04x)",
+			chip_name, chip_rev, chip_family);
+
+#if defined(CONFIG_ARCH_TCC750X)
+	if (strcmp(mgr_name, VPU_HEVC_ENC_MGR_NAME) == 0
+			&& (chip_name == 0x7509U)) {  /*replaced from system_rev*/
+		V_DBG(VPU_DBG_ERROR, "TCC0x%04x is not support HEVC ENCODER IP.", chip_name);
+		ret = -ENODEV;
+	}
+#endif
+
+#if defined(CONFIG_ARCH_TCC803X)
+	if (strcmp(mgr_name, HMGR_NAME) == 0
+			&& ((chip_name == 0x8035U) || (chip_name == 0x8036U))) {  /*replaced from system_rev*/
+		V_DBG(VPU_DBG_ERROR, "TCC0x%04x is not support HEVC Decoder IP.", chip_name);
+		ret = -ENODEV;
+	}
+#endif
+
+	return ret;
+}
+EXPORT_SYMBOL(vetc_check_ip_enabled);
+
+
 void vetc_vm_flags_set(struct vm_area_struct *vma, vm_flags_t flags)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0) || defined(ANDROID_VPU_KERNEL)
@@ -281,57 +356,44 @@ int vetc_prepare_firmware(struct platform_device *pdev, const enum vpu_ip_type i
 	struct device_node *np = NULL;
 	struct reserved_mem *rmem = NULL;
 	void __iomem *dst = NULL;
-	unsigned char* fw_name = NULL;
+	unsigned char *fw_name = NULL;
 	int ip_idx;
 	int ret = 0;
 
 	dev = &pdev->dev;
 
-	switch (ip_type){
-		case VPU_IP_C7:
-		{
-			ip_idx = VPU_C7_FW;
-		}
-		break;
+	switch (ip_type) {
+	case VPU_IP_C7:
+		ip_idx = VPU_C7_FW;
+	break;
 
-		case VPU_IP_4KD2:
-		{
-			ip_idx = VPU4K_D2_FW;
-		}
-		break;
+	case VPU_IP_4KD2:
+		ip_idx = VPU4K_D2_FW;
+	break;
 
-		case VPU_IP_HEVC_DEC:
-		{
-			V_DBG(VPU_DBG_INFO, "HEVC D1 is not supported yet.");
-			ip_idx = HEVC_D1_FW;
-		}
-		break;
+	case VPU_IP_HEVC_DEC:
+		V_DBG(VPU_DBG_INFO, "HEVC D1 is not supported yet.");
+		ip_idx = HEVC_D1_FW;
+	break;
 
-		case VPU_IP_HEVC_ENC:
-		case VPU_IP_HEVC_ENC2:
-		{
-			ip_idx = HEVC_E3_FW;
-		}
-		break;
+	case VPU_IP_HEVC_ENC:
+	case VPU_IP_HEVC_ENC2:
+		ip_idx = HEVC_E3_FW;
+	break;
 
-		case VPU_IP_JPU_C6:
-		{
-			V_DBG(VPU_DBG_INFO, "The JPU IP operates without firmware.");
-			ip_idx = JPU_FW;
-		}
-		break;
+	case VPU_IP_JPU_C6:
+		V_DBG(VPU_DBG_INFO, "The JPU IP operates without firmware.");
+		ip_idx = JPU_FW;
+	break;
 
-		default:
-		{
-			ret = -EINVAL;
-			dev_err(dev, "Not support video f/w functions\n");
-			break;
-		}
+	default:
+		ret = -EINVAL;
+		dev_err(dev, "Not support video f/w functions\n");
+		break;
 	}
 
-	if ((ret != 0)
-			|| (ip_idx == JPU_FW) /* The JPU IP operates without firmware. */
-			) {
+	if ((ret != 0) || (ip_idx == JPU_FW)) {
+		/* The JPU IP operates without firmware. */
 		return ret;
 	}
 
@@ -355,10 +417,10 @@ int vetc_prepare_firmware(struct platform_device *pdev, const enum vpu_ip_type i
 			ret = -EINVAL;
 		}
 
-		if ((np != NULL)
-				&& (rmem != NULL)
-				&& (ret == 0)
-				&& (fw->size <= rmem->size)) {
+		if ((np != NULL) &&
+			(rmem != NULL) &&
+			(ret == 0) &&
+			(fw->size <= rmem->size)) {
 			phys_addr_t startFWAddr = (rmem->base + rmem->size - VPU_FW_SIZE);
 			*fw_addr = (startFWAddr + (512*1024*ip_idx));
 			dst = vetc_ioremap(*fw_addr, fw->size);

@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
- * SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
  * Copyright 2025 Telechips Inc.
  * Contact: shkim@telechips.com
  */
@@ -18,6 +18,8 @@
 #define VPU_CTRL_LOG_STATUS        0x1002 /**< Command to control the log status using the vpu_dec_ctrl_log_status_t structure. This command can be issued at any time, even before initialization. */
 #define VPU_C7_SET_FW_ADDRESS      0x1003 /**< Command to set firmware base address of the VPU C7 decoder. */
 
+//#define USE_VPU_DISPLAY_MODE	//use ring buffer
+
 #define MAX_NUM_INSTANCE                          4
 
 #define VPUC7_ALIGN_4K(value) (((value) + 4095) & ~4095)
@@ -35,7 +37,7 @@
 #define WORK_CODE_PARA_BUF_SIZE     VPUC7_ALIGN_4K(SIZE_BIT_WORK \
 					+ (WORK_BUF_SIZE * MAX_NUM_INSTANCE))
 
-#define LARGE_STREAM_BUF_SIZE   VPUC7_ALIGN_4K(0x200000)
+#define LARGE_STREAM_BUF_SIZE   VPUC7_ALIGN_4K(0x600000)
 #define SLICE_SAVE_SIZE         VPUC7_ALIGN_4K(0x180000) // 1.5MB : buffer for ASO/FMO
 
 #define VP8_MB_SAVE_SIZE                          VPUC7_ALIGN_4K(0x100000)
@@ -284,6 +286,8 @@ typedef struct dec_init_t {
 #define M4V_GMC_FRAME_SKIP                        (1<<1) // frame skip without decoding
 #define AVC_VC1_REORDER_DISABLE                   (1<<2) // reorder disable only for AVC and VC1, (default) reorder enable
 #define AVC_FIELD_DISPLAY                         (1<<3) // if only field is fed, display it
+#define ENABLE_FRAMEBUFFER_4K_ALIGN               (1<<4) // 4K alignment enable for frame buffer U,V plane
+#define ENABLE_ALIGN_WIDTH_32                     (1<<6) // 32-width alignment enable for frame buffer
 #define MVC_DEC_ENABLE                            (1<<20) // H.264 MVC enable
 #define SEC_AXI_BUS_ENABLE_SRAM                   (1<<21) // Use SRAM for sec. AXI bus
 	unsigned int m_uiDecOptFlags;
@@ -572,7 +576,7 @@ typedef struct dec_output_info_t {
 	int m_iExtAvcPocPic;                      // H.264 Picture Order Count info.
 	int m_iExtMp2ActiveFormat;                // MPEG-2 Active format info.
 
-	unsigned int m_Reserved[29];
+	unsigned int m_Reserved[28];
 } dec_output_info_t;
 
 typedef struct dec_output_t {

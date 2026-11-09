@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_mgr_encode.h"
 #include "vpu_comm.h"
@@ -236,11 +236,6 @@ static int vmgr_encode_post_proc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_inf
 		vpu_ip_module_t *each_ip = mgr_ctx->each_ip;
 
 		dlog_info("try alloc framebuffer, each_ip:%p", each_ip);
-		if (cmd->result != VPU_RETCODE_SUCCESS) {
-			if (cmd->result != VPU_RETCODE_CODEC_EXIT) {
-				vetc_dump_reg_all(mgr_ctx->base_addr, "enc init failure");
-			}
-		}
 
 		if (cmd->result == VPU_RETCODE_SUCCESS) {
 			venc_v3_init_t *cmd_init = (venc_v3_init_t *)cmd->args;
@@ -276,16 +271,17 @@ static int vmgr_encode_post_proc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_inf
 
 		} else {
 			(void)vmem_proc_free_memory(cmd->pmap_type);
+			(void)vmgr_release_ip_parameter(drv_info);
 		}
 	}
 	break;
 
 	case VPU_CMD_ENC_CLOSE:
 	{
-		drv_info->handle = 0x00;
-		drv_info->opened = false;
 		(void)vmem_proc_free_memory(cmd->pmap_type);
 		(void)vmgr_release_ip_parameter(drv_info);
+
+		vmgr_list_flush_result(&mgr_ctx->comm_data, drv_info->drv_id, drv_info->op_type);
 	}
 	break;
 

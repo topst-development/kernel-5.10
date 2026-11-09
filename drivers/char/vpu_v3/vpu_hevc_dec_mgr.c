@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 
@@ -402,6 +402,7 @@ static void vmgr_hevc_dec_set_compressed_data(vdec_v3_mapconv_info_t *vdec_mapco
 	vdec_mapconv->chroma_bit_depth = vpu_mapconv->m_uiChromaBitDepth;
 
 	vdec_mapconv->frame_endian = vpu_mapconv->m_uiFrameEndian;
+	vdec_mapconv->codec_type = 15;  // STD_HEVC
 }
 
 static int vmgr_hevc_dec_set_output(vdec_v3_decode_out_t *arg_decode_out, hevc_dec_output_t *dec_output, vpu_pmap_alloc_info_t *alloc_info)
@@ -1096,6 +1097,7 @@ static int vmgr_hevc_dec_decode_process(void *vpu_private, enum vpu_cmd_type cmd
 		err_hevcd("[id:%u] not supported command(0x%x)", drv_id, cmd);
 		ret = 0x999;
 	}
+	break;
 	}
 
 	//V_DBG(VPU_DBG_INFO, "%s(%d)/finish mgr_ctx:%p, drv_id:%d", vmgr_dec_cmd_name(cmd), cmd, mgr_ctx, drv_id);
@@ -1190,7 +1192,8 @@ static vpu_ip_module_t vpu_hevc_dec_module = {
 	.ip_type = VPU_IP_HEVC_DEC,
 	.cq_type = VPU_CQ_LEGACY,
 	.cq_depth = 1,
-	.buffer_mode = VPU_BS_MODE_LINEARBUFFR,  // | VPU_BS_MODE_RINGBUFFER
+	.buffer_mode = VPU_BS_MODE_LINEARBUFFER,
+	.output_mode = VPU_OUTPUT_MODE_LINEAR,
 	.internal_timeout_ms = 200,
 	.enc_param_size = 0,
 	.dec_param_size = sizeof(vpu_hevc_dec_papam_t),
@@ -1285,6 +1288,6 @@ MODULE_SOFTDEP("pre: vpu_lib jpu_lib hevc_lib vpu_4k_d2_lib vpu_hevc_enc_lib vpu
 
 MODULE_AUTHOR("Telechips.");
 MODULE_DESCRIPTION("TCC hevc dec manager");
-MODULE_LICENSE("Dual BSD/GPL"); 
+MODULE_LICENSE("Dual BSD/GPL");
 
 #endif //ENABLE_VPU_DRV_HEVCDEC

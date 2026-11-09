@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef VPU_LINUX_KERNEL_H
 #define VPU_LINUX_KERNEL_H
@@ -43,6 +43,7 @@
 #include <linux/memblock.h>
 #include <linux/of.h>
 #include <linux/of_fdt.h>
+#include <linux/of_iommu.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/types.h>
 #include <linux/mman.h>
@@ -57,6 +58,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/err.h>
 #include <linux/export.h>
+#include <linux/ktime.h>
 
 #ifdef CONFIG_PROC_FS
 #include <linux/list_sort.h>

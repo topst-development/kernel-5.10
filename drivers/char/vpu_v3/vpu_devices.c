@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 #include "vpu_devices.h"
@@ -121,4 +121,4 @@ module_exit(vdev_cleanup);
 MODULE_VERSION(VPU_V3_DRIVER_VERSION);
 MODULE_AUTHOR("Telechips.");
 MODULE_DESCRIPTION("TCC vpu devices driver");
-MODULE_LICENSE("Dual BSD/GPL"); 
+MODULE_LICENSE("Dual BSD/GPL");

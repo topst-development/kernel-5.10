@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_mgr_decode.h"
 #include "vpu_comm.h"
@@ -57,42 +57,60 @@ static int vmgr_decode_alloc_init_buffer(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv
 
 	codec_type = vmgr_get_bitstream_format(drv_info->codec_id, VPU_OP_TYPE_DEC);
 
-	//bitstream buffer
-	if (cmd_init->input.user_bitstream_buf_size > 0) {
-		buf_size = ALIGNED_BUFF(cmd_init->input.user_bitstream_buf_size, (1024u));
+	if (cmd_init->input.enable_external_bitstream_buffer == 1U) {
+		alloc_info->bitstream_buf.addr[VPU_PA] = (vpu_addr_t)cmd_init->input.external_bitstream_buf_addr[VPU_PA];
+		alloc_info->bitstream_buf.size = ALIGNED_BUFF(cmd_init->input.external_bitstream_buf_size, (16u));
+		dlog_info("external bitstream_buf, PA:0x%llx, size:%d", alloc_info->bitstream_buf.addr[VPU_PA], alloc_info->bitstream_buf.size);
+
+		alloc_info->bitstream_buf.addr[VPU_KVA] = (vpu_addr_t)(uintptr_t)vetc_ioremap((unsigned int)alloc_info->bitstream_buf.addr[VPU_PA], alloc_info->bitstream_buf.size);
+		if (alloc_info->bitstream_buf.addr[VPU_KVA] == 0) {
+			err_info("ioremap fail");
+			ret = -1;
+		}
 	} else {
-		buf_size = each_ip->proc_get_buffer_size(mgr_ctx, VMGR_BUF_BITSTREAM, drv_info);
+		//bitstream buffer
+		if (cmd_init->input.user_bitstream_buf_size > 0) {
+			buf_size = ALIGNED_BUFF(cmd_init->input.user_bitstream_buf_size, (16u));
+		} else {
+			buf_size = each_ip->proc_get_buffer_size(mgr_ctx, VMGR_BUF_BITSTREAM, drv_info);
+		}
+
+		if (buf_size > 0) {
+			bitstreambuf_info.buffer_type = BUFFER_STREAM;
+			bitstreambuf_info.request_size = buf_size;
+
+			dlog_info("try alloc bitstream_buf, codec_type:%d, buffer_type:%d, request_size:0x%x", codec_type, bitstreambuf_info.buffer_type, bitstreambuf_info.request_size);
+			ret = vmem_proc_alloc_memory(codec_type, &bitstreambuf_info, (vputype)drv_info->pmap_type);
+			if (ret == 0) {
+				alloc_info->bitstream_buf.addr[VPU_PA] = (vpu_addr_t)bitstreambuf_info.phy_addr;
+				alloc_info->bitstream_buf.addr[VPU_KVA] = (vpu_addr_t)(uintptr_t)bitstreambuf_info.kernel_remap_addr;
+				alloc_info->bitstream_buf.size = bitstreambuf_info.request_size;
+			} else {
+				ret = -1;
+				err_info("alloc bitstream_buf fail");
+			}
+		}
 	}
 
-	if (buf_size > 0) {
-		bitstreambuf_info.buffer_type = BUFFER_STREAM;
-		bitstreambuf_info.request_size = buf_size;
-
-		dlog_info("try alloc bitstream_buf, codec_type:%d, buffer_type:%d, request_size:0x%x", codec_type, bitstreambuf_info.buffer_type, bitstreambuf_info.request_size);
-		ret = vmem_proc_alloc_memory(codec_type, &bitstreambuf_info, (vputype)drv_info->pmap_type);
-		if (ret == 0) {
-			alloc_info->bitstream_buf.addr[VPU_PA] = (codec_addr_t)bitstreambuf_info.phy_addr;
-			alloc_info->bitstream_buf.addr[VPU_KVA] = (codec_addr_t)bitstreambuf_info.kernel_remap_addr;
-			alloc_info->bitstream_buf.size = bitstreambuf_info.request_size;
-
-			alloc_info->num_of_bitstream_buffers = each_ip->proc_get_buffer_size(mgr_ctx, VMGR_BUF_NUM_OF_BITSTREAM, drv_info);
-			dlog_info("number of bitstream buffers:%d", alloc_info->num_of_bitstream_buffers);
-			if (alloc_info->num_of_bitstream_buffers > 0) {
-				alloc_info->size_of_bitstream_buffer = alloc_info->bitstream_buf.size / alloc_info->num_of_bitstream_buffers;
-				alloc_info->size_of_bitstream_buffer = ALIGNED_BUFF(alloc_info->size_of_bitstream_buffer, 4096u);
-			} else {
-				alloc_info->size_of_bitstream_buffer = alloc_info->bitstream_buf.size;
+	if (alloc_info->bitstream_buf.size > 0) {
+		alloc_info->num_of_bitstream_buffers = each_ip->proc_get_buffer_size(mgr_ctx, VMGR_BUF_NUM_OF_BITSTREAM, drv_info);
+		dlog_info("number of bitstream buffers:%d", alloc_info->num_of_bitstream_buffers);
+		if (alloc_info->num_of_bitstream_buffers > 0) {
+			alloc_info->size_of_bitstream_buffer = alloc_info->bitstream_buf.size / alloc_info->num_of_bitstream_buffers;
+			alloc_info->size_of_bitstream_buffer = ALIGNED_BUFF(alloc_info->size_of_bitstream_buffer, 4096u);
+			if (alloc_info->size_of_bitstream_buffer < (2 * 1024 * 1024)) {
+				dlog_info("bitstream per-buffer size is too small: %d bytes (< 2MB). This may cause issues.",
+					alloc_info->size_of_bitstream_buffer);
 			}
-
-			alloc_info->bitstream_buffer_index = 0;
-
-			dlog_info("alloc success bitstream_buf, PA:0x%llx, KVA:0x%llx, size:%d, num_of_buffers:%d, size_of_buffers:%d",
-				alloc_info->bitstream_buf.addr[VPU_PA], alloc_info->bitstream_buf.addr[VPU_KVA], alloc_info->bitstream_buf.size,
-				alloc_info->num_of_bitstream_buffers, alloc_info->size_of_bitstream_buffer);
 		} else {
-			ret = -1;
-			err_info("alloc bitstream_buf fail");
+			alloc_info->size_of_bitstream_buffer = alloc_info->bitstream_buf.size;
 		}
+
+		alloc_info->bitstream_buffer_index = 0;
+
+		dlog_info("alloc success bitstream_buf, PA:0x%llx, KVA:0x%llx, size:%d, num_of_buffers:%d, size_of_buffers:%d",
+			alloc_info->bitstream_buf.addr[VPU_PA], alloc_info->bitstream_buf.addr[VPU_KVA], alloc_info->bitstream_buf.size,
+			alloc_info->num_of_bitstream_buffers, alloc_info->size_of_bitstream_buffer);
 	}
 
 	//sps pps save buffer
@@ -105,7 +123,7 @@ static int vmgr_decode_alloc_init_buffer(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv
 			dlog_info("try alloc spsppssavebuf_info, codec_type:%d, buffer_type:%d, request_size:0x%x", codec_type, spsppssavebuf_info.buffer_type, spsppssavebuf_info.request_size);
 			ret = vmem_proc_alloc_memory(codec_type, &spsppssavebuf_info, (vputype)drv_info->pmap_type);
 			if (ret == 0) {
-				alloc_info->spspps_buf.addr[VPU_PA] = (codec_addr_t)spsppssavebuf_info.phy_addr;
+				alloc_info->spspps_buf.addr[VPU_PA] = (vpu_addr_t)spsppssavebuf_info.phy_addr;
 				alloc_info->spspps_buf.size = spsppssavebuf_info.request_size;
 				dlog_info("alloc success, spsppssavebuf, PA:0x%x, size:%d", alloc_info->spspps_buf.addr[VPU_PA], alloc_info->spspps_buf.size);
 			} else {
@@ -130,8 +148,8 @@ static int vmgr_decode_alloc_init_buffer(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv
 			dlog_info("try alloc userdatabuf_info, codec_type:%d, buffer_type:%d, request_size:0x%x", codec_type, userdatabuf_info.buffer_type, userdatabuf_info.request_size);
 			ret = vmem_proc_alloc_memory(codec_type, &userdatabuf_info, (vputype)drv_info->pmap_type);
 			if (ret == 0) {
-				alloc_info->userdata_buf.addr[VPU_PA] = (codec_addr_t)userdatabuf_info.phy_addr;
-				alloc_info->userdata_buf.addr[VPU_KVA] = (codec_addr_t)userdatabuf_info.kernel_remap_addr;
+				alloc_info->userdata_buf.addr[VPU_PA] = (vpu_addr_t)userdatabuf_info.phy_addr;
+				alloc_info->userdata_buf.addr[VPU_KVA] = (vpu_addr_t)(uintptr_t)userdatabuf_info.kernel_remap_addr;
 				alloc_info->userdata_buf.size = userdatabuf_info.request_size;
 				dlog_info("alloc success userdata_buf, PA:0x%llx, KVA:0x%llx, size:%d",
 					alloc_info->userdata_buf.addr[VPU_PA], alloc_info->userdata_buf.addr[VPU_KVA], alloc_info->userdata_buf.size);
@@ -152,8 +170,8 @@ static int vmgr_decode_alloc_init_buffer(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv
 			dlog_info("try alloc bitworkbuf_info, codec_type:%d, buffer_type:%d, request_size:0x%x", codec_type, bitworkbuf_info.buffer_type, bitworkbuf_info.request_size);
 			ret = vmem_proc_alloc_memory(codec_type, &bitworkbuf_info, (vputype)drv_info->pmap_type);
 			if (ret == 0) {
-				alloc_info->bitwork_buf.addr[VPU_PA] = (codec_addr_t)bitworkbuf_info.phy_addr;
-				alloc_info->bitwork_buf.addr[VPU_KVA] = (codec_addr_t)bitworkbuf_info.kernel_remap_addr;
+				alloc_info->bitwork_buf.addr[VPU_PA] = (vpu_addr_t)bitworkbuf_info.phy_addr;
+				alloc_info->bitwork_buf.addr[VPU_KVA] = (vpu_addr_t)(uintptr_t)bitworkbuf_info.kernel_remap_addr;
 				alloc_info->bitwork_buf.size = bitworkbuf_info.request_size;
 				dlog_info("alloc success bitwork_buf, PA:0x%llx, KVA:0x%llx, size:%d",
 					alloc_info->bitwork_buf.addr[VPU_PA], alloc_info->bitwork_buf.addr[VPU_KVA], alloc_info->bitwork_buf.size);
@@ -176,13 +194,18 @@ static int vmgr_decode_alloc_framebuffer(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv
 {
 	int ret = 0;
 	int codec_type;
+	int supports_compressed_output = 0;
 	unsigned buf_size;
 	MEM_ALLOC_INFO_t avcslicebuf_info;
 	MEM_ALLOC_INFO_t mbdatabuf_info;
 	MEM_ALLOC_INFO_t framebuff_info;
+	MEM_ALLOC_INFO_t mvcol_info;
 
 	vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
 	vpu_ip_module_t *each_ip = mgr_ctx->each_ip;
+
+	// Check if the current IP supports compressed output
+	supports_compressed_output = (each_ip->output_mode & VPU_OUTPUT_MODE_COMPRESSED) ? 1 : 0;
 
 	codec_type = vmgr_get_bitstream_format(drv_info->codec_id, VPU_OP_TYPE_DEC);
 
@@ -231,37 +254,69 @@ static int vmgr_decode_alloc_framebuffer(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv
 		}
 	}
 
+	//mvcol buffer when user framebuffer enabled
+	if ((drv_info->enable_user_register_framebuffer == 1U) && (drv_info->ip_type == VPU_IP_C7)) {
+		buf_size = each_ip->proc_get_buffer_size(mgr_ctx, VMGR_BUF_MVCOL, drv_info);
+
+		if (buf_size > 0) {
+			mvcol_info.buffer_type = BUFFER_ELSE;
+			mvcol_info.request_size = buf_size;
+
+			dlog_info("try alloc mvcol_info, buffer_type:%d, request_size:0x%x", mvcol_info.buffer_type, mvcol_info.request_size);
+			ret = vmem_proc_alloc_memory(codec_type, &mvcol_info, (vputype)drv_info->pmap_type);
+			if (ret == 0) {
+				alloc_info->mvcol_buf.addr[VPU_PA] = (codec_addr_t)mvcol_info.phy_addr;
+				alloc_info->mvcol_buf.addr[VPU_KVA] = (codec_addr_t)mvcol_info.kernel_remap_addr;
+				alloc_info->mvcol_buf.size = mvcol_info.request_size;
+				dlog_info("alloc success mvcol_buf, PA:0x%llx, KVA:0x%llx, size:%d",
+					alloc_info->mvcol_buf.addr[VPU_PA], alloc_info->mvcol_buf.addr[VPU_KVA], alloc_info->mvcol_buf.size);
+			} else {
+				ret = -1;
+				err_info("alloc avcslicebuf_info fail");
+			}
+		}
+	}
+
 	//framebuffer
 	dlog_info("ret:%d, to alloc framebuffer", ret);
 	if (ret == 0) {
-		dlog_info("framebuffer min count:%d, add count:%d", cmd_seqheader->output.initial_info.min_frame_buffer_count, alloc_info->additional_frame_buffer_count);
-		alloc_info->framebuffer_count = cmd_seqheader->output.initial_info.min_frame_buffer_count + alloc_info->additional_frame_buffer_count;
-		if (alloc_info->framebuffer_count > MAX_FRAMEBUFFER_COUNT) {
-			alloc_info->framebuffer_count = MAX_FRAMEBUFFER_COUNT;
-		}
+		// Allocate framebuffer depending on compressed output support
+		dlog_info("user framebuffer:%u, supports_compressed_output:%d", drv_info->enable_user_register_framebuffer, supports_compressed_output);
+		if ((drv_info->enable_user_register_framebuffer == 0U) || (supports_compressed_output == 1)) {
+			dlog_info("framebuffer min count:%d, add count:%d", cmd_seqheader->output.initial_info.min_frame_buffer_count, alloc_info->additional_frame_buffer_count);
+			alloc_info->framebuffer_count = cmd_seqheader->output.initial_info.min_frame_buffer_count + alloc_info->additional_frame_buffer_count;
 
-		dlog_info("framebuffer alloc count:%d, alloc size:%d", alloc_info->framebuffer_count, cmd_seqheader->output.initial_info.min_frame_buffer_size);
+			if (cmd_seqheader->output.initial_info.min_frame_buffer_size > 0) {
+				int max_count = vmem_get_free_memory((vputype)drv_info->pmap_type) / cmd_seqheader->output.initial_info.min_frame_buffer_size;
+				if (alloc_info->framebuffer_count > max_count) {
+					err_info("Change Frame count:%d => ", alloc_info->framebuffer_count, max_count);
+					alloc_info->framebuffer_count = max_count;
+				}
+			}
 
-		buf_size = alloc_info->framebuffer_count * cmd_seqheader->output.initial_info.min_frame_buffer_size;
-		buf_size = ALIGNED_BUFF((unsigned)buf_size, (4096u));
+			if (alloc_info->framebuffer_count > MAX_FRAMEBUFFER_COUNT) {
+				alloc_info->framebuffer_count = MAX_FRAMEBUFFER_COUNT;
+			}
 
-		dlog_info("alloc framebuffer size", buf_size);
-
-		if (buf_size > 0) {
-			framebuff_info.buffer_type = BUFFER_FRAMEBUFFER;
-			framebuff_info.request_size = buf_size;
-
-			dlog_info("try alloc framebuff_info, buffer_type:%d, request_size:0x%x", framebuff_info.buffer_type, framebuff_info.request_size);
-			ret = vmem_proc_alloc_memory(codec_type, &framebuff_info, (vputype)drv_info->pmap_type);
-			if (ret == 0) {
-				alloc_info->frame_buf.addr[VPU_PA] = (codec_addr_t)framebuff_info.phy_addr;
-				alloc_info->frame_buf.addr[VPU_KVA] = (codec_addr_t)framebuff_info.kernel_remap_addr;
-				alloc_info->frame_buf.size = framebuff_info.request_size;
-				dlog_info("alloc success, frame_buf, PA:0x%llx, KVA:0x%llx, size:%d",
-					alloc_info->frame_buf.addr[VPU_PA], alloc_info->frame_buf.addr[VPU_KVA], alloc_info->frame_buf.size);
-			} else {
-				ret = -1;
-				err_info("alloc framebuff_info fail");
+			dlog_info("framebuffer alloc count:%d, alloc size:%d", alloc_info->framebuffer_count, cmd_seqheader->output.initial_info.min_frame_buffer_size);
+			buf_size = alloc_info->framebuffer_count * cmd_seqheader->output.initial_info.min_frame_buffer_size;
+			buf_size = ALIGNED_BUFF((unsigned)buf_size, (4096u));
+			dlog_info("alloc framebuffer size:%d", buf_size);
+			if (buf_size > 0) {
+				framebuff_info.buffer_type = BUFFER_FRAMEBUFFER;
+				framebuff_info.request_size = buf_size;
+				dlog_info("try alloc framebuff_info, buffer_type:%d, request_size:0x%x", framebuff_info.buffer_type, framebuff_info.request_size);
+				ret = vmem_proc_alloc_memory(codec_type, &framebuff_info, (vputype)drv_info->pmap_type);
+				if (ret == 0) {
+					alloc_info->frame_buf.addr[VPU_PA] = (codec_addr_t)framebuff_info.phy_addr;
+					alloc_info->frame_buf.addr[VPU_KVA] = (codec_addr_t)framebuff_info.kernel_remap_addr;
+					alloc_info->frame_buf.size = framebuff_info.request_size;
+					dlog_info("alloc success, frame_buf, PA:0x%llx, KVA:0x%llx, size:%d",
+						alloc_info->frame_buf.addr[VPU_PA], alloc_info->frame_buf.addr[VPU_KVA], alloc_info->frame_buf.size);
+				} else {
+					ret = -1;
+					err_info("alloc framebuff_info fail");
+				}
 			}
 		}
 	}
@@ -270,7 +325,7 @@ static int vmgr_decode_alloc_framebuffer(vpu_mgr_t *mgr_ctx, vpu_drv_info_t *drv
 }
 
 #if defined(ENABLE_RINGBUFFER_MODE)
-static int vmgr_ringbuffer_getinfo(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info, vdec_v3_ringbuff_get_info_t *get_info)
+int vmgr_ringbuffer_getinfo(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info, vdec_v3_ringbuff_get_info_t *get_info)
 {
 	int ret = 0;
 	vpu_cmd_t tmp_cmd;
@@ -285,7 +340,7 @@ static int vmgr_ringbuffer_getinfo(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_i
 	return ret;
 }
 
-static int vmgr_ringbuffer_setinfo(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info, vdec_v3_ringbuff_set_info_t *set_info)
+int vmgr_ringbuffer_setinfo(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info, vdec_v3_ringbuff_set_info_t *set_info)
 {
 	int ret = 0;
 	vpu_cmd_t tmp_cmd;
@@ -299,6 +354,137 @@ static int vmgr_ringbuffer_setinfo(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_i
 	ret = each_ip->proc_decode(mgr_ctx, tmp_cmd.cmd_type, &tmp_cmd, drv_info);
 
 	return ret;
+}
+
+int vmgr_ringbuffer_update_write_info(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info, int write_size, int is_flush)
+{
+	int ret;
+	vdec_v3_ringbuff_set_info_t setinfo;
+
+	setinfo.written_byte = write_size;
+	setinfo.is_flush = is_flush;
+
+	dlog_info("decode input size:%d, is_flush:%d", setinfo.written_byte, is_flush);
+
+	ret = vmgr_ringbuffer_setinfo(mgr_ctx, cmd, drv_info, &setinfo);
+	if (ret != VPU_RETCODE_SUCCESS) {
+		detail_info("failed to setinfo in ringbuffer mode, ret:%d", ret);
+	}
+
+	return ret;
+}
+
+static int vmgr_ringbuffer_calc_next_buffer(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info, vdec_v3_decode_out_t *decode_out)
+{
+	int ret;
+
+	vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
+	vdec_v3_ringbuff_get_info_t getinfo;
+
+	vpu_addr_t buffer_start;
+	vpu_addr_t buffer_start_kva;
+	vpu_addr_t buffer_end;
+
+	vpu_addr_t vpu_read_ptr;
+	vpu_addr_t vpu_write_ptr;
+
+	ret = vmgr_ringbuffer_getinfo(mgr_ctx, cmd, drv_info, &getinfo);
+	if (ret == 0) {
+
+		buffer_start = alloc_info->bitstream_buf.addr[VPU_PA];
+		buffer_start_kva = alloc_info->bitstream_buf.addr[VPU_KVA];
+		buffer_end = buffer_start + alloc_info->bitstream_buf.size;
+
+		vpu_read_ptr = getinfo.read_physical_addr;
+		vpu_write_ptr = getinfo.write_physical_addr;
+
+		decode_out->next_bitstream_buf_addr[VPU_PA] = vpu_write_ptr;
+		decode_out->next_bitstream_buf_addr[VPU_KVA] = buffer_start_kva + (vpu_write_ptr - buffer_start);
+		decode_out->next_bitstream_buf_size = buffer_end - vpu_write_ptr;
+
+		decode_out->next_bitstream_buf2_addr[VPU_PA] = buffer_start;
+		decode_out->next_bitstream_buf2_addr[VPU_KVA] = buffer_start_kva;
+		decode_out->next_bitstream_buf2_size = vpu_read_ptr - buffer_start;
+	}
+
+	return ret;
+}
+
+int vmgr_ringbuffer_seqheader_update_next(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
+{
+	int ret = 0;
+
+	vdec_v3_seqheader_t *cmd_seqheader = (vdec_v3_seqheader_t *)cmd->args;
+	vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
+	// For seqheader, use simplified ringbuffer approach since buf2 fields don't exist
+	vdec_v3_ringbuff_get_info_t getinfo;
+
+	ret = vmgr_ringbuffer_getinfo(mgr_ctx, cmd, drv_info, &getinfo);
+	if (ret == 0) {
+		vpu_addr_t buffer_start = alloc_info->bitstream_buf.addr[VPU_PA];
+		vpu_addr_t buffer_start_kva = alloc_info->bitstream_buf.addr[VPU_KVA];
+		vpu_addr_t buffer_end = buffer_start + alloc_info->bitstream_buf.size;
+		vpu_addr_t vpu_write_ptr = getinfo.write_physical_addr;
+
+		// Set primary segment only (seqheader_out_t doesn't have buf2 fields)
+		cmd_seqheader->output.next_bitstream_buf_addr[VPU_PA] = vpu_write_ptr;
+		cmd_seqheader->output.next_bitstream_buf_addr[VPU_KVA] = buffer_start_kva + (vpu_write_ptr - buffer_start);
+		cmd_seqheader->output.next_bitstream_buf_size = buffer_end - vpu_write_ptr;
+
+		dlog_info("seq header ringbuffer output - next bitstream addr:0x%x, size:%d",
+			cmd_seqheader->output.next_bitstream_buf_addr[VPU_PA],
+			cmd_seqheader->output.next_bitstream_buf_size);
+	} else {
+		err_info("vmgr_ringbuffer_getinfo error for seqheader, ret:%d", ret);
+	}
+
+	return ret;
+}
+
+int vmgr_ringbuffer_decode_update_next(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
+{
+	int ret = 0;
+	vdec_v3_decode_t *cmd_decode = (vdec_v3_decode_t *)cmd->args;
+
+	// Calculate dual segment ringbuffer addresses and sizes
+	ret = vmgr_ringbuffer_calc_next_buffer(mgr_ctx, cmd, drv_info, &cmd_decode->output);
+	if (ret == 0) {
+		dlog_info("decode ringbuffer output - next bitstream addr:0x%x, size:%d",
+			cmd_decode->output.next_bitstream_buf_addr[VPU_PA],
+			cmd_decode->output.next_bitstream_buf_size);
+
+		// Log dual segment information if secondary buffer is used
+		if (cmd_decode->output.next_bitstream_buf2_size > 0) {
+			dlog_info("decode ringbuffer dual segment - buf2 addr:0x%x, size:%d",
+				cmd_decode->output.next_bitstream_buf2_addr[VPU_PA],
+				cmd_decode->output.next_bitstream_buf2_size);
+		}
+	} else {
+		err_info("vmgr_ringbuffer_calc_next_buffer error, ret:%d, handle:0x%x", ret, drv_info->handle);
+	}
+
+	return ret;
+}
+
+// Flush ringbuffer write pointer/state: written_byte = 0, is_flush = 1
+static int vmgr_ringbuffer_flush(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
+{
+	int ret;
+	vdec_v3_ringbuff_set_info_t setinfo;
+	setinfo.written_byte = 0;
+	setinfo.is_flush = 1;
+
+	dlog_info("ringbuffer flush requested (written:%d, flush:%d)", setinfo.written_byte, setinfo.is_flush);
+	ret = vmgr_ringbuffer_setinfo(mgr_ctx, cmd, drv_info, &setinfo);
+	return ret;
+}
+
+void vmgr_ringbuffer_forward_frame_skip(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
+{
+	vdec_v3_decode_t *cmd_decode = (vdec_v3_decode_t *)cmd->args;
+
+	drv_info->forward_skip_mode = cmd_decode->input.skip_mode;
+	dlog_info("set forward skip:%d", drv_info->forward_skip_mode);
 }
 #endif //defined(ENABLE_RINGBUFFER_MODE)
 
@@ -318,10 +504,12 @@ static int vmgr_dec_init_preproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_inf
 #endif
 
 	if (ret != -1) {
+#if defined(ENABLE_INTERLACE_DELAY_PROCESS)
 		if (cmd_init->input.enable_interlace_processing == 1U) {
 			drv_info->enable_interlace_delay_proc = 1U;
 			dlog_info("enable interlace delay processing");
 		}
+#endif
 
 		ret = vmgr_decode_alloc_init_buffer(mgr_ctx, drv_info, cmd_init);
 		if (ret != 0) {
@@ -349,18 +537,40 @@ static int vmgr_dec_seqhead_preproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_
 		dlog_info("enable_user_register_framebuffer");
 	}
 
-	if (drv_info->enabled_ringbuffer_mode == 1U) {
+	if ((drv_info->enabled_ringbuffer_mode == 1U) && (drv_info->enable_avoid_pending == 0U)) {
 #if defined(ENABLE_RINGBUFFER_MODE)
 		vdec_v3_ringbuff_set_info_t setinfo;
 
 		setinfo.written_byte = cmd_seqheader->input.bitstream_size;
 		setinfo.is_flush = 0;
-		//dlog_info("SEQ_HEADER written : %d, flush:%d", setinfo.written_byte, setinfo.is_flush);
+
+		dlog_info("SEQ_HEADER written: %d, flush:%d", setinfo.written_byte, setinfo.is_flush);
+
 		ret = vmgr_ringbuffer_setinfo(mgr_ctx, cmd, drv_info, &setinfo);
 		if (ret != VPU_RETCODE_SUCCESS) {
 			err_info("failed to setinfo in ringbuffer mode, ret:%d", ret);
 		}
 #endif //defined(ENABLE_RINGBUFFER_MODE)
+	}
+
+	if (drv_info->dec_init_info.enable_dma_buf_id == 1U) {
+		if (cmd_seqheader->input.bitstream_addr[VPU_KVA] == 0ULL) {
+			void *mapped_addr = vetc_ioremap((unsigned int)cmd_seqheader->input.bitstream_addr[VPU_PA], cmd_seqheader->input.bitstream_size);
+			if (mapped_addr == NULL) {
+				err_info("ioremap failed for bitstream_addr, PA:0x%x, size:%u",
+					cmd_seqheader->input.bitstream_addr[VPU_PA], cmd_seqheader->input.bitstream_size);
+				ret = -1;
+			} else {
+				cmd_seqheader->input.bitstream_addr[VPU_KVA] = (vpu_addr_t)(uintptr_t)mapped_addr;
+				dlog_info("ioremap success, input.bitstream_addr[VPU_KVA]:0x%x, size:%u",
+					cmd_seqheader->input.bitstream_addr[VPU_KVA], cmd_seqheader->input.bitstream_size);
+
+				//keep seq header bitstream buffer info
+				drv_info->pmap_alloc_info.seqhead_bitstream_buf.addr[VPU_PA] = cmd_seqheader->input.bitstream_addr[VPU_PA];
+				drv_info->pmap_alloc_info.seqhead_bitstream_buf.addr[VPU_KVA] = cmd_seqheader->input.bitstream_addr[VPU_KVA];
+				drv_info->pmap_alloc_info.seqhead_bitstream_buf.size = cmd_seqheader->input.bitstream_size;
+			}
+		}
 	}
 
 	return ret;
@@ -380,11 +590,9 @@ static int vmgr_dec_reg_framebuffer_preproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, 
 	return ret;
 }
 
-
 static int vmgr_dec_decode_preproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
 {
 	int ret = 0;
-
 	vdec_v3_decode_t *cmd_decode = (vdec_v3_decode_t *)cmd->args;
 
 #if defined(ENABLE_AUTO_FRAMESKIP)
@@ -405,53 +613,74 @@ static int vmgr_dec_decode_preproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_i
 
 		dlog_info("input.skip_mode:%d", cmd_decode->input.skip_mode);
 	} else {
-		//user manually control
-		drv_info->internal_skip_mode = VPU_FRAMESKIP_DISABLED;
-		dlog_info("internal_skip_mode:%d", drv_info->internal_skip_mode);
+		if ((drv_info->enabled_ringbuffer_mode == 1U) && (drv_info->enable_avoid_pending == 1U)) {
+			cmd_decode->input.skip_mode = drv_info->forward_skip_mode;
+
+			if (cmd_decode->input.skip_mode != (int)VPU_FRAMESKIP_DISABLED) {
+				dlog_info("forward_skip_mode:%d", cmd_decode->input.skip_mode);
+			}
+		} else {
+			//user manually control
+			drv_info->internal_skip_mode = VPU_FRAMESKIP_DISABLED;
+			dlog_info("internal_skip_mode:%d", drv_info->internal_skip_mode);
+		}
 	}
 #endif //defined(ENABLE_AUTO_FRAMESKIP)
 
-	if (drv_info->enabled_ringbuffer_mode == 1U) {
+	// When enable_avoid_pending is enabled, buffer update must be handled in vpu_mgr's vmgr_cmd_delay_for_interlace() due to delay processing
+	if ((drv_info->enabled_ringbuffer_mode == 1U) && (drv_info->enable_avoid_pending == 0U)) {
 #if defined(ENABLE_RINGBUFFER_MODE)
-		vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
 		vdec_v3_ringbuff_set_info_t setinfo;
-		int vpu_bitstream_size;
-		vpu_addr_t bistream_end_addr = 0;
 
-		setinfo.written_byte = cmd_decode->input.bitstream_size;
+		setinfo.written_byte = cmd_decode->input.bitstream_size + cmd_decode->input.bitstream_size_2;
 		setinfo.is_flush = 0;
 
-		dlog_info("decode input size:%d", setinfo.written_byte);
+		dlog_info("decode input size:%d (primary:%d + secondary:%d)", setinfo.written_byte,
+			cmd_decode->input.bitstream_size, cmd_decode->input.bitstream_size_2);
 
 		if (setinfo.written_byte > 0) {
-			//dlog_info("DECODE written : %d(%d + %d), flush:%d", setinfo.written_byte, cmd_decode->input.bitstream_size, cmd_decode->input.bitstream_size_2, setinfo.is_flush);
 			ret = vmgr_ringbuffer_setinfo(mgr_ctx, cmd, drv_info, &setinfo);
 			if (ret != VPU_RETCODE_SUCCESS) {
 				detail_info("failed to setinfo in ringbuffer mode, ret:%d", ret);
-				detail_info("DECODE written : %d, flush:%d", setinfo.written_byte, setinfo.is_flush);
 			}
 
-			vpu_bitstream_size = alloc_info->bitstream_buf.size - alloc_info->bitstream_safearea_size; //vpu known bitstream buffer size
-			bistream_end_addr = alloc_info->bitstream_buf.addr[VPU_PA] + vpu_bitstream_size; //vpu kneown end address
-			dlog_info("vpu known, bitstream_size:%d, end addr:0x%llx", (alloc_info->bitstream_buf.size - alloc_info->bitstream_safearea_size), bistream_end_addr);
-
-			//if bitstream buffer in save area, copy to begins of bitstream buffer with that size
-			if ((cmd_decode->input.bitstream_addr[VPU_PA] + cmd_decode->input.bitstream_size) > bistream_end_addr) {
-				int overflow_size;
-				int offset;
-
-				overflow_size = (cmd_decode->input.bitstream_addr[VPU_PA] + cmd_decode->input.bitstream_size) - bistream_end_addr;
-				offset = cmd_decode->input.bitstream_size - overflow_size;
-				detail_info("overflow_size:%d, offset:%d, src addr[KVA]:0x%llx", overflow_size, offset, (cmd_decode->input.bitstream_addr[VPU_KVA] + offset));
-
-				//Copy to the front of the buffer
-				memcpy((void *)(uintptr_t)alloc_info->bitstream_buf.addr[VPU_KVA], (void *)(uintptr_t)(cmd_decode->input.bitstream_addr[VPU_KVA] + offset), overflow_size);
-				detail_info("overflow copy done");
-			}
 		} else {
 			dlog_info("input size 0");
 		}
 #endif //defined(ENABLE_RINGBUFFER_MODE)
+	}
+
+	if (drv_info->dec_init_info.enable_dma_buf_id == 1U) {
+		if (cmd_decode->input.bitstream_addr[VPU_KVA] == 0ULL) {
+			void *mapped_addr = vetc_ioremap((unsigned int)cmd_decode->input.bitstream_addr[VPU_PA], cmd_decode->input.bitstream_size);
+			if (mapped_addr == NULL) {
+				err_info("ioremap failed for bitstream_addr, PA:0x%x, size:%u",
+					cmd_decode->input.bitstream_addr[VPU_PA], cmd_decode->input.bitstream_size);
+				ret = -1;
+			} else {
+				cmd_decode->input.bitstream_addr[VPU_KVA] = (vpu_addr_t)(uintptr_t)mapped_addr;
+				dlog_info("ioremap success, input.bitstream_addr[VPU_KVA]:0x%x, size:%u",
+					cmd_decode->input.bitstream_addr[VPU_KVA], cmd_decode->input.bitstream_size);
+			}
+		}
+
+		if ((cmd_decode->input.bitstream_addr_2[VPU_KVA] == 0ULL) && (cmd_decode->input.bitstream_size_2 > 0)) {
+			void *mapped_addr_2 = vetc_ioremap((unsigned int)cmd_decode->input.bitstream_addr_2[VPU_PA], cmd_decode->input.bitstream_size_2);
+			if (mapped_addr_2 == NULL) {
+				err_info("ioremap failed for bitstream_addr_2, PA:0x%x, size:%u",
+					cmd_decode->input.bitstream_addr_2[VPU_PA], cmd_decode->input.bitstream_size_2);
+				// Clean up first mapping if it was successful
+				if (cmd_decode->input.bitstream_addr[VPU_KVA] != 0ULL) {
+					vetc_iounmap((void *)cmd_decode->input.bitstream_addr[VPU_KVA]);
+					cmd_decode->input.bitstream_addr[VPU_KVA] = 0ULL;
+				}
+				ret = -1;
+			} else {
+				cmd_decode->input.bitstream_addr_2[VPU_KVA] = (vpu_addr_t)(uintptr_t)mapped_addr_2;
+				dlog_info("ioremap success, input.bitstream_addr_2[VPU_KVA]:0x%x, size:%u",
+					cmd_decode->input.bitstream_addr_2[VPU_KVA], cmd_decode->input.bitstream_size_2);
+			}
+		}
 	}
 
 	return ret;
@@ -463,6 +692,45 @@ static int vmgr_dec_flush_preproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_in
 
 	vmgr_list_flush_result(&mgr_ctx->comm_data, cmd->drv_id, cmd->op_type);
 
+	// If ringbuffer mode is enabled, flush the bitstream ringbuffer state
+	if (drv_info->enabled_ringbuffer_mode == 1U) {
+#if defined(ENABLE_RINGBUFFER_MODE)
+		ret = vmgr_ringbuffer_flush(mgr_ctx, cmd, drv_info);
+		if (ret != VPU_RETCODE_SUCCESS) {
+			err_info("ringbuffer flush failed, ret:%d", ret);
+		}
+#endif
+	}
+
+#if defined(ENABLE_INTERLACE_DELAY_PROCESS)
+	// Clean up temp_decoding_result to prevent memory leak during flush
+	if (drv_info->temp_decoding_result != NULL) {
+		vpu_cmd_t *temp_cmd = (vpu_cmd_t *)drv_info->temp_decoding_result;
+		VPU_free(temp_cmd->args);
+		VPU_free(temp_cmd);
+		drv_info->temp_decoding_result = NULL;
+		dlog_info("flush: cleanup temp_decoding_result to prevent memory leak");
+	}
+
+	// Reset interlace delay processing states (mgr flags follow remaining DEC instances)
+	drv_info->detected_interlace = 0U;
+	drv_info->enable_avoid_pending = 0U;
+	drv_info->avoid_pending = 0U;
+	drv_info->initial_wakeup_poll = 0U;
+	vmgr_mgr_refresh_interlace_avoid_pending(mgr_ctx);
+	dlog_info("flush: reset interlace delay processing states");
+
+	//flush delay queue, if enabled
+	vmgr_list_flush_sync(cmd->drv_info->delay_queue);
+#endif
+
+#if defined(ENABLE_AUTO_FRAMESKIP)
+	//frame skip control for auto skip mode
+	drv_info->internal_skip_mode = VPU_FRAMESKIP_NON_I;
+#endif //defined(ENABLE_AUTO_FRAMESKIP)
+
+	drv_info->pmap_alloc_info.bitstream_buffer_index = 0;
+	dlog_info("bitstream buffer index reset to 0 on flush");
 	return ret;
 }
 
@@ -514,15 +782,10 @@ static int vmgr_dec_init_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_in
 	int ret = 0;
 	vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
 
-	if (cmd->result != VPU_RETCODE_SUCCESS) {
-		if (cmd->result != VPU_RETCODE_CODEC_EXIT) {
-			vetc_dump_reg_all(mgr_ctx->base_addr, "dec init failure");
-		}
-	}
+	vdec_v3_init_t *cmd_init = (vdec_v3_init_t *)cmd->args;
 
-	if (cmd->result != VPU_RETCODE_CODEC_EXIT) {
-		vdec_v3_init_t *cmd_init = (vdec_v3_init_t *)cmd->args;
-
+	if (cmd->result == VPU_RETCODE_SUCCESS) {
+		// Success case: full initialization
 		drv_info->opened = true;
 
 #if defined(ENABLE_RINGBUFFER_MODE)
@@ -551,7 +814,7 @@ static int vmgr_dec_init_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_in
 				dlog_info("ringbuffer set next, offset:%d, writable_size:%d", offset, writable_size);
 
 				cmd_init->output.next_bitstream_buf_addr[VPU_PA] = getinfo.write_physical_addr;
-				cmd_init->output.next_bitstream_buf_addr[VPU_KVA] = alloc_info->bitstream_buf.addr[VPU_KVA] + offset; //including safe area size
+				cmd_init->output.next_bitstream_buf_addr[VPU_KVA] = alloc_info->bitstream_buf.addr[VPU_KVA] + offset;
 				cmd_init->output.next_bitstream_buf_size = writable_size;
 
 				dlog_info("addr:0x%x, size:%d", cmd_init->output.next_bitstream_buf_addr[VPU_PA], cmd_init->output.next_bitstream_buf_size);
@@ -573,14 +836,27 @@ static int vmgr_dec_init_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_in
 				alloc_info->size_of_bitstream_buffer, alloc_info->bitstream_buffer_index,
 				cmd_init->output.userdata_buf_addr[VPU_PA], cmd_init->output.userdata_buf_addr[VPU_KVA], cmd_init->output.userdata_buf_size,
 				cmd_init->output.is_ringbuffer_mode);
-	} else {
+	} else if (cmd->result == VPU_RETCODE_CODEC_EXIT) {
+		// Codec exit case: free memory
 		vmem_proc_free_memory(cmd->pmap_type);
+		(void)vmgr_release_ip_parameter(drv_info);
+	} else {
+		// Failure case: unmap external bitstream buffer if it was mapped
+		if ((cmd_init->input.enable_external_bitstream_buffer == 1U) &&
+			(alloc_info->bitstream_buf.addr[VPU_KVA] != 0)) {
+			vetc_iounmap((void *)alloc_info->bitstream_buf.addr[VPU_KVA]);
+			alloc_info->bitstream_buf.addr[VPU_KVA] = 0;
+			dlog_info("init failed, unmapped external bitstream buffer, KVA was:0x%llx", (unsigned long long)alloc_info->bitstream_buf.addr[VPU_KVA]);
+		}
+		// Release ip_param on init failure to prevent memory leak
+		(void)vmgr_release_ip_parameter(drv_info);
+		dlog_info("init failed (ret:%d)", cmd->result);
 	}
 
 	return ret;
 }
 
-static int vmgr_dec_update_bitstream_buffer(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
+static int vmgr_dec_seqheader_update_next_bitstream(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
 {
 	int ret = 0;
 
@@ -589,51 +865,10 @@ static int vmgr_dec_update_bitstream_buffer(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, 
 
 	if (drv_info->enabled_ringbuffer_mode == 1U) {
 #if defined(ENABLE_RINGBUFFER_MODE)
-		vdec_v3_ringbuff_get_info_t getinfo;
-
-		ret = vmgr_ringbuffer_getinfo(mgr_ctx, cmd, drv_info, &getinfo);
-		if (ret == 0) {
-			int writable_size;
-			//int writable_size_2; //from the front address
-			int offset;
-			int empty;
-
-			// bitstream addr	write py addr
-			// |----------------------------|-------| bitstream buffer
-			//		  offset
-			offset = getinfo.write_physical_addr - alloc_info->bitstream_buf.addr[VPU_PA];
-			empty = alloc_info->bitstream_buf.size - offset;
-
-			dlog_info("ringbuffer get, empty:%d, avail:%lu, read pa:0x%x, write pa:0x%x",
-					empty, getinfo.available_space, getinfo.read_physical_addr, getinfo.write_physical_addr);
-
-
-			if (getinfo.write_physical_addr >= getinfo.read_physical_addr) {
-				//	   vpu read    write	 safe
-				// |----------------------|-------| bitstream buffer
-				//					 |------------| writable size
-				writable_size = alloc_info->bitstream_buf.size - offset; //including safe area size
-				dlog_info("write > read, writable_size:%d, write - read:%d", writable_size,  getinfo.write_physical_addr - getinfo.read_physical_addr);
-			} else {
-				//	  write 	 vpu read	 safe
-				// |----------------------|-------|  bitstream buffer
-				//		 |-----------| writable size
-				writable_size = getinfo.available_space;
-
-				//check is equal -> getinfo.available_space == (getinfo.read_physical_addr - getinfo.write_physical_addr)
-				dlog_info("write < read, writable_size:%d, read - write:%d", writable_size, (getinfo.read_physical_addr - getinfo.write_physical_addr));
-			}
-
-			//if write ptr is behind, SAFE_AREA_SIZE must be added to output bitstream buffer size
-
-			cmd_seqheader->output.next_bitstream_buf_addr[VPU_PA] = getinfo.write_physical_addr;
-			cmd_seqheader->output.next_bitstream_buf_addr[VPU_KVA] = alloc_info->bitstream_buf.addr[VPU_KVA] + offset;
-			cmd_seqheader->output.next_bitstream_buf_size = writable_size;
-
-			dlog_info("seq header output, next bitstream addr:0x%x, size:%d", cmd_seqheader->output.next_bitstream_buf_addr[VPU_PA], cmd_seqheader->output.next_bitstream_buf_size);
-		}
+		ret = vmgr_ringbuffer_seqheader_update_next(mgr_ctx, cmd, drv_info);
 #endif //#if defined(ENABLE_RINGBUFFER_MODE)
 	} else {
+		// Linear buffer mode - calculate next buffer offset
 		int offset = 0;
 		offset = vmgr_decode_get_bitstream_offset_update_index(alloc_info);
 
@@ -641,10 +876,11 @@ static int vmgr_dec_update_bitstream_buffer(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, 
 		cmd_seqheader->output.next_bitstream_buf_addr[VPU_KVA] = alloc_info->bitstream_buf.addr[VPU_KVA] + offset;
 		cmd_seqheader->output.next_bitstream_buf_size = alloc_info->size_of_bitstream_buffer;
 
-		dlog_info("sequence header init done with ret(0x%x), bitstream pa:0x%llx, kva:0x%llx, size:%d, buffer index:%d",
-			cmd->result,
-			cmd_seqheader->output.next_bitstream_buf_addr[VPU_PA], cmd_seqheader->output.next_bitstream_buf_addr[VPU_KVA],
-			alloc_info->size_of_bitstream_buffer, alloc_info->bitstream_buffer_index);
+		dlog_info("seq header linear mode - next bitstream addr:0x%x, size:%d, buffer index:%d, nb buffers:%d",
+			cmd_seqheader->output.next_bitstream_buf_addr[VPU_PA],
+			cmd_seqheader->output.next_bitstream_buf_size,
+			alloc_info->bitstream_buffer_index,
+			alloc_info->num_of_bitstream_buffers);
 	}
 
 	return ret;
@@ -689,45 +925,70 @@ static int vmgr_dec_seqhead_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv
 	int ret = 0;
 	vdec_v3_seqheader_t *cmd_seqheader = (vdec_v3_seqheader_t *)cmd->args;
 	vdec_v3_initial_info_t *init_info = &cmd_seqheader->output.initial_info;
+	vpu_ip_module_t *each_ip = mgr_ctx->each_ip;
+	vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
 
 	dlog_info("VPU_DEC_SEQ_HEADER post proc");
 
-	//sequence header info
-	detail_vmgr("[id:%u] pic %d x %d, frame_rate %u/%u, buffer count min:%d, size:%d, format:%d",
-		drv_info->drv_id, init_info->pic_width, init_info->pic_height, init_info->frame_rate_res, init_info->frame_rate_div, init_info->min_frame_buffer_count, init_info->min_frame_buffer_size, init_info->frame_buffer_format);
-	detail_vmgr("[id:%u] crop l:%d, r:%d, t:%d, b:%d, delay:%d, profile:%d, level:%d, interlace:%d, aspectratio:%d, bitdepth:%d",
-		drv_info->drv_id, init_info->pic_crop.left, init_info->pic_crop.right, init_info->pic_crop.top, init_info->pic_crop.bottom, init_info->frame_buf_delay, init_info->profile, init_info->level, init_info->interlace, init_info->aspectratio, init_info->bitdepth);
-
-	if (drv_info->enable_user_register_framebuffer == 0U) {
-		vpu_ip_module_t *each_ip = mgr_ctx->each_ip;
-		vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
+	// Only perform memory allocation and framebuffer registration if sequence header succeeded
+	if (cmd->result == VPU_RETCODE_SUCCESS) {
+		//sequence header info
+		detail_vmgr("[id:%u] pic %d x %d, frame_rate %u/%u, buffer count min:%d, size:%d, format:%d",
+			drv_info->drv_id, init_info->pic_width, init_info->pic_height, init_info->frame_rate_res, init_info->frame_rate_div,
+			init_info->min_frame_buffer_count, init_info->min_frame_buffer_size, init_info->frame_buffer_format);
+		detail_vmgr("[id:%u] crop l:%d, r:%d, t:%d, b:%d, delay:%d, profile:%d, level:%d, interlace:%d, aspectratio:%d, bitdepth:%d, cq_depth:%u",
+			drv_info->drv_id, init_info->pic_crop.left, init_info->pic_crop.right, init_info->pic_crop.top, init_info->pic_crop.bottom,
+			init_info->frame_buf_delay, init_info->profile, init_info->level, init_info->interlace, init_info->aspectratio, init_info->bitdepth, init_info->cq_depth);
 
 		detail_info("vmgr_decode_alloc_framebuffer ---");
 		ret = vmgr_decode_alloc_framebuffer(mgr_ctx, drv_info, cmd_seqheader);
 		detail_info("vmgr_decode_alloc_framebuffer +++ ret:%d", ret);
 		if (ret == 0) {
-			//framebuffer register
-			detail_info("call VPU_DEC_REG_FRAME_BUFFER");
-			cmd->result = each_ip->proc_decode(mgr_ctx, VPU_CMD_DEC_REG_FRAME_BUFFER, cmd, drv_info);
-			detail_info("call VPU_DEC_REG_FRAME_BUFFER, result:%d", cmd->result);
-			if (cmd->result == VPU_RETCODE_SUCCESS) {
-				cmd_seqheader->output.framebuf_addr[VPU_PA] = alloc_info->frame_buf.addr[VPU_PA];
-				cmd_seqheader->output.framebuf_addr[VPU_KVA] = alloc_info->frame_buf.addr[VPU_KVA];
-				cmd_seqheader->output.framebuf_size = alloc_info->frame_buf.size;
+			if (drv_info->enable_user_register_framebuffer == 0U) {
+				//framebuffer register
+				detail_info("call VPU_DEC_REG_FRAME_BUFFER");
+				cmd->result = each_ip->proc_decode(mgr_ctx, VPU_CMD_DEC_REG_FRAME_BUFFER, cmd, drv_info);
+				detail_info("call VPU_DEC_REG_FRAME_BUFFER, result:%d", cmd->result);
+				if (cmd->result == VPU_RETCODE_SUCCESS) {
+					cmd_seqheader->output.framebuf_addr[VPU_PA] = alloc_info->frame_buf.addr[VPU_PA];
+					cmd_seqheader->output.framebuf_addr[VPU_KVA] = alloc_info->frame_buf.addr[VPU_KVA];
+					cmd_seqheader->output.framebuf_size = alloc_info->frame_buf.size;
+				}
 			}
 		} else {
 			err_info("VPU_DEC_REG_FRAME_BUFFER failed, result:%d", cmd->result);
 			cmd->result = VPU_RETCODE_INSUFFICIENT_MEMORY;
 		}
-	}
-
-	vmgr_dec_update_bitstream_buffer(mgr_ctx, cmd, drv_info);
-	(void)vmgr_dec_seqheader_update_buffer_size(mgr_ctx, cmd, drv_info);
 
 #if defined(ENABLE_AUTO_FRAMESKIP)
-	//frame skip control for auto skip mode
-	drv_info->internal_skip_mode = VPU_FRAMESKIP_NON_I;
+		//frame skip control for auto skip mode
+		drv_info->internal_skip_mode = VPU_FRAMESKIP_NON_I;
 #endif //defined(ENABLE_AUTO_FRAMESKIP)
+	} else {
+		dlog_info("sequence header failed (ret:%d), skipping memory allocation", cmd->result);
+
+#if defined(ENABLE_RINGBUFFER_MODE)
+		// Reset ring buffer on sequence header failure to prevent data accumulation
+		if (drv_info->enabled_ringbuffer_mode == 1U) {
+			int reset_ret;
+			vdec_v3_ringbuff_set_info_t reset_info;
+			reset_info.written_byte = 0;
+			reset_info.is_flush = 1; // Force flush to reset buffer state
+
+			dlog_info("sequence header failed, resetting ring buffer (flush)");
+			reset_ret = vmgr_ringbuffer_setinfo(mgr_ctx, cmd, drv_info, &reset_info);
+			if (reset_ret != VPU_RETCODE_SUCCESS) {
+				err_info("failed to reset ring buffer after seq header failure, ret:%d", reset_ret);
+			}
+		}
+#endif
+	}
+
+	// Update bitstream buffer information for both ring buffer and linear modes
+	(void)vmgr_dec_seqheader_update_next_bitstream(mgr_ctx, cmd, drv_info);
+	(void)vmgr_dec_seqheader_update_buffer_size(mgr_ctx, cmd, drv_info);
+
+	// Do not unmap cmd_seqheader->input.bitstream_addr[VPU_KVA] here. It will be unmapped on close.
 
 	return ret;
 }
@@ -741,67 +1002,7 @@ static int vmgr_dec_reg_framebuffer_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd,
 	return ret;
 }
 
-static int vmgr_dec_decode_set_dma_buf_id(vpu_drv_info_t *drv_info, vdec_v3_decode_out_t *dec_output)
-{
-	int ret = 0;
-
-	VPU_PhyMemInfo_t mem_info;
-
-	mem_info.phys = (unsigned long)dec_output->display_out[VPU_PA][VPU_COMP_Y];
-	mem_info.size = 0UL;
-
-	switch (drv_info->dec_init_info.output_format) {
-	case VPU_OUTPUT_LINEAR_YUV420:
-		if (drv_info->initial_info.bitdepth == 8) {
-			mem_info.size = (unsigned long)(dec_output->out_info.dma_buf_align_width * dec_output->out_info.dma_buf_align_height * 3) / 2;
-		} else {
-			ret = -1;
-		}
-	break;
-
-	case VPU_OUTPUT_LINEAR_NV12:
-		if (drv_info->initial_info.bitdepth == 8) {
-			mem_info.size = (unsigned long)(dec_output->out_info.dma_buf_align_width * dec_output->out_info.dma_buf_align_height) +
-				((dec_output->out_info.dma_buf_align_width/2) * (dec_output->out_info.dma_buf_align_height/2));
-		} else {
-			ret = -1;
-		}
-	break;
-
-	case VPU_OUTPUT_LINEAR_10_TO_8_BIT_YUV420:
-		mem_info.size = (unsigned long)(dec_output->out_info.dma_buf_align_width * dec_output->out_info.dma_buf_align_height * 3) / 2;
-	break;
-
-	case VPU_OUTPUT_LINEAR_10_TO_8_BIT_NV12:
-		mem_info.size = (unsigned long)(dec_output->out_info.dma_buf_align_width * dec_output->out_info.dma_buf_align_height) +
-				((dec_output->out_info.dma_buf_align_width/2) * (dec_output->out_info.dma_buf_align_height/2));
-	break;
-
-	case VPU_OUTPUT_COMPRESSED_MAPCONV:
-		ret = -1;
-	break;
-
-	case VPU_OUTPUT_COMPRESSED_AFBC:
-		ret = -1;
-	break;
-
-	default:
-		ret = -1;
-	break;
-	}
-
-	mem_info.fd = -1;
-	if (mem_info.size != 0) {
-		ret = tcc_mem_create_dma_buf(&mem_info);
-		if (ret == 0) {
-			dec_output->dma_buf_id = mem_info.fd;
-		}
-	}
-
-	return ret;
-}
-
-int vmgr_dec_decode_update_bitstream_addr(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
+int vmgr_dec_decode_update_next_bitstream(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
 {
 	int ret = 0;
 	vdec_v3_decode_t *cmd_decode = (vdec_v3_decode_t *)cmd->args;
@@ -809,51 +1010,10 @@ int vmgr_dec_decode_update_bitstream_addr(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vp
 
 	if (drv_info->enabled_ringbuffer_mode == 1U) {
 #if defined(ENABLE_RINGBUFFER_MODE)
-		vdec_v3_ringbuff_get_info_t getinfo;
-
-		ret = vmgr_ringbuffer_getinfo(mgr_ctx, cmd, drv_info, &getinfo);
-		if (ret == 0) {
-			int writable_size;
-			//int writable_size_2; //from the front address
-			int offset;
-			int empty;
-
-			// bitstream addr	write py addr
-			// |----------------------------|-------| bitstream buffer
-			//		  offset
-			offset = getinfo.write_physical_addr - alloc_info->bitstream_buf.addr[VPU_PA];
-			empty = alloc_info->bitstream_buf.size - offset;
-
-			dlog_info("ringbuffer get, empty:%d, avail:%lu, read pa:0x%x, write pa:0x%x",
-					empty, getinfo.available_space, getinfo.read_physical_addr, getinfo.write_physical_addr);
-
-
-			if (getinfo.write_physical_addr >= getinfo.read_physical_addr) {
-				//	   vpu read    write	 safe
-				// |----------------------|-------| bitstream buffer
-				//					 |------------| writable size
-				writable_size = alloc_info->bitstream_buf.size - offset; //including safe area size
-				dlog_info("write > read, writable_size:%d, write - read(buffered):%d", writable_size,  getinfo.write_physical_addr - getinfo.read_physical_addr);
-			} else {
-				//	  write 	 vpu read	 safe
-				// |----------------------|-------|  bitstream buffer
-				//		 |-----------| writable size
-				writable_size = getinfo.available_space;
-
-				//check is equal -> getinfo.available_space == (getinfo.read_physical_addr - getinfo.write_physical_addr)
-				dlog_info("write < read, writable_size:%d, read - write:%d", writable_size, (getinfo.read_physical_addr - getinfo.write_physical_addr));
-			}
-
-			cmd_decode->output.next_bitstream_buf_addr[VPU_PA] = getinfo.write_physical_addr;
-			cmd_decode->output.next_bitstream_buf_addr[VPU_KVA] = alloc_info->bitstream_buf.addr[VPU_KVA] + offset;
-			cmd_decode->output.next_bitstream_buf_size = writable_size;
-
-			dlog_info("decode output, next bitstream addr:0x%x, size:%d", cmd_decode->output.next_bitstream_buf_addr[VPU_PA], cmd_decode->output.next_bitstream_buf_size);
-		} else {
-			err_info("vmgr_ringbuffer_getinfo error, ret:%d, handle:0x%x", ret, drv_info->handle);
-		}
+		ret = vmgr_ringbuffer_decode_update_next(mgr_ctx, cmd, drv_info);
 #endif //defined(ENABLE_RINGBUFFER_MODE)
 	} else {
+		// Linear buffer mode - calculate next buffer offset
 		int offset = 0;
 
 		offset = vmgr_decode_get_bitstream_offset_update_index(alloc_info);
@@ -862,13 +1022,11 @@ int vmgr_dec_decode_update_bitstream_addr(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vp
 		cmd_decode->output.next_bitstream_buf_addr[VPU_KVA] = alloc_info->bitstream_buf.addr[VPU_KVA] + offset;
 		cmd_decode->output.next_bitstream_buf_size = alloc_info->size_of_bitstream_buffer;
 
-		dlog_info("linear set next to beins of buffer:0x%x, end:0x%x, size:%d, index:%d, nb buffer:%d",
+		dlog_info("decode linear mode - next bitstream addr:0x%x, size:%d, buffer index:%d, nb buffers:%d",
 			cmd_decode->output.next_bitstream_buf_addr[VPU_PA],
-			alloc_info->bitstream_buf.addr[VPU_PA] + alloc_info->bitstream_buf.size,
 			cmd_decode->output.next_bitstream_buf_size,
 			alloc_info->bitstream_buffer_index,
-			alloc_info->num_of_bitstream_buffers
-			);
+			alloc_info->num_of_bitstream_buffers);
 	}
 
 	return ret;
@@ -879,25 +1037,21 @@ static int vmgr_dec_decode_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_
 	int ret = 0;
 	vdec_v3_decode_t *cmd_decode = (vdec_v3_decode_t *)cmd->args;
 	vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
+	enum vpu_decoded_status decoded_status;
+
+	decoded_status = cmd_decode->output.out_info.decoded_status;
 
 #if defined(ENABLE_INTERLACE_DELAY_PROCESS)
 	if (drv_info->enable_interlace_delay_proc == 1U) {
-		bool detecting_field;
+		bool detecting_field = false;
 		detecting_field = drv_info->enabled_ringbuffer_mode == 1U
-							? (cmd_decode->result == VPU_RETCODE_INFO_INSUFFICIENT_DATA)
-							: ((cmd_decode->result == VPU_RETCODE_SUCCESS) && (cmd_decode->output.out_info.decoded_status == VPU_DEC_STAT_SUCCESS_FIELD_PICTURE));
-
+							? (cmd->result == VPU_RETCODE_INFO_INSUFFICIENT_DATA)
+							: ((cmd->result == VPU_RETCODE_SUCCESS) && (decoded_status == VPU_DEC_STAT_SUCCESS_FIELD_PICTURE));
 
 		if (detecting_field == true) {
 			if (drv_info->detected_interlace == 0U) {
 				//enable_avoid_pending starts only after the VPU_DEC_STAT_SUCCESS, set only once
 				drv_info->detected_interlace = 1U;
-
-				alloc_info->num_of_bitstream_buffers = 3; //number of buffers used for interlace processing
-				dlog_info("change number of bitstream buffers:%d for interlace processing", alloc_info->num_of_bitstream_buffers);
-
-				alloc_info->size_of_bitstream_buffer = alloc_info->bitstream_buf.size / alloc_info->num_of_bitstream_buffers;
-				alloc_info->size_of_bitstream_buffer = ALIGNED_BUFF(alloc_info->size_of_bitstream_buffer, 4096u);
 			}
 
 			if (mgr_ctx->enable_avoid_pending == 1U) {
@@ -913,12 +1067,14 @@ static int vmgr_dec_decode_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_
 					dlog_info("tmp result id:%d, replace output", temp_cmd->drv_id);
 
 					vetc_memcpy(&cmd_decode->output, &tmp_result->output, sizeof(vdec_v3_decode_out_t), 0);
-
-					//delete cmd
-					VPU_free(temp_cmd->args);
-					VPU_free(temp_cmd);
-					cmd->drv_info->temp_decoding_result = NULL;
 				}
+			}
+
+			/* C7 specific: mark early pending decoder candidate before enable_avoid_pending. */
+			if ((drv_info->ip_type == VPU_IP_C7) && (mgr_ctx->enable_avoid_pending == 0U)) {
+				mgr_ctx->c7_pending_dec_drv_id = drv_info->drv_id;
+				dlog_vmgr("[C7_EARLY_PEND] set early pending dec drv_id:%u (field/insufficient window)",
+					  drv_info->drv_id);
 			}
 		} else {
 			if (drv_info->detected_interlace == 1U) {
@@ -929,21 +1085,60 @@ static int vmgr_dec_decode_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_
 				}
 			}
 
-			//mgr_ctx->pending_drv_id = INVALID_DRV_ID;
 			dlog_info("frame decoding done, id:%d", cmd->drv_id);
+
+			/* C7 specific: clear early pending decoder when frame-level decoding is done. */
+			if ((drv_info->ip_type == VPU_IP_C7) &&
+				(mgr_ctx->c7_pending_dec_drv_id == drv_info->drv_id)) {
+				mgr_ctx->c7_pending_dec_drv_id = INVALID_DRV_ID;
+				dlog_vmgr("[C7_EARLY_PEND] clear early pending dec drv_id:%u (frame path)",
+					  drv_info->drv_id);
+			}
+		}
+
+		// Free temp_decoding_result if it exists (common cleanup for both cases)
+		if (cmd->drv_info->temp_decoding_result != NULL) {
+			vpu_cmd_t *temp_cmd = (vpu_cmd_t *)cmd->drv_info->temp_decoding_result;
+			dlog_info("tmp result id:%d, delete temp_result", temp_cmd->drv_id);
+
+			//delete cmd
+			VPU_free(temp_cmd->args);
+			VPU_free(temp_cmd);
+			cmd->drv_info->temp_decoding_result = NULL;
 		}
 	}
 #endif
 
-	ret = vmgr_dec_decode_update_bitstream_addr(mgr_ctx, cmd, drv_info);
+	if (cmd_decode->output.out_info.decoded_status == VPU_DEC_STAT_SEQUENCE_CHANGE) {
+		cmd_decode->output.out_info.prev_bitstream_buf_addr = drv_info->prev_bitstream_buf_addr;
+		cmd_decode->output.out_info.prev_bitstream_buf_size = drv_info->prev_bitstream_buf_size;
 
-	cmd_decode->output.dma_buf_id = -1;
-
-	if (drv_info->dec_init_info.enable_dma_buf_id == 1U) {
-		(void)vmgr_dec_decode_set_dma_buf_id(drv_info, &cmd_decode->output);
+		cmd_decode->output.out_info.prev_bitstream_buf2_addr = drv_info->prev_bitstream_buf2_addr;
+		cmd_decode->output.out_info.prev_bitstream_buf2_size = drv_info->prev_bitstream_buf2_size;
+		detail_info("set output, prev bitstream info, bs1 0x%x:%u, bs2 0x%x:%u",
+			cmd_decode->output.out_info.prev_bitstream_buf_addr, cmd_decode->output.out_info.prev_bitstream_buf_size,
+			cmd_decode->output.out_info.prev_bitstream_buf2_addr, cmd_decode->output.out_info.prev_bitstream_buf2_size);
 	}
 
-	dlog_info("decode done with ret(0x%x), next bit_addr pa:0x%x/0x%x, buf_size:%d, buf_idx:%d, dma_id:%d, idx:%d/%d, status:%d/%d, resoultion:%d x %d, crop:%d,%d - %d,%d, interlace:%d",
+	if (cmd_decode->output.out_info.decoded_status == VPU_DEC_STAT_SUCCESS) {
+		// Backup previous bitstream buffer information for reusing input buffers
+		drv_info->prev_bitstream_buf_addr = cmd_decode->input.bitstream_addr[VPU_PA];
+		drv_info->prev_bitstream_buf_size = cmd_decode->input.bitstream_size;
+
+		drv_info->prev_bitstream_buf2_addr = cmd_decode->input.bitstream_addr_2[VPU_PA];
+		drv_info->prev_bitstream_buf2_size = cmd_decode->input.bitstream_size_2;
+		detail_info("store prev bitstream info, bs1 0x%x:%u, bs2 0x%x:%u",
+			drv_info->prev_bitstream_buf_addr, drv_info->prev_bitstream_buf_size,
+			drv_info->prev_bitstream_buf2_addr, drv_info->prev_bitstream_buf2_size);
+	}
+
+	ret = vmgr_dec_decode_update_next_bitstream(mgr_ctx, cmd, drv_info);
+
+	if (cmd_decode->output.out_info.num_of_err_mbs > 0) {
+		dlog_info("num_of_err_mbs:%d", cmd_decode->output.out_info.num_of_err_mbs);
+	}
+
+	dlog_info("decode done with ret(0x%x), next bit_addr pa:0x%x/0x%x, buf_size:%d, buf_idx:%d, dma_id:%d, idx:%d/%d, status:%d/%d, resolution:%d x %d, crop:%d,%d - %d,%d, interlace:%d",
 				cmd->result,
 				cmd_decode->output.next_bitstream_buf_addr[VPU_PA], cmd_decode->output.next_bitstream_buf_addr[VPU_KVA],
 				alloc_info->size_of_bitstream_buffer, alloc_info->bitstream_buffer_index, cmd_decode->output.dma_buf_id,
@@ -983,6 +1178,20 @@ static int vmgr_dec_decode_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_
 	}
 #endif //defined(ENABLE_AUTO_FRAMESKIP)
 
+	if (drv_info->dec_init_info.enable_dma_buf_id == 1U) {
+		if (cmd_decode->input.bitstream_addr[VPU_KVA] != 0ULL) {
+			vetc_iounmap((void *)cmd_decode->input.bitstream_addr[VPU_KVA]);
+			cmd_decode->input.bitstream_addr[VPU_KVA] = 0ULL;
+			dlog_info("unmap input.bitstream_addr[VPU_KVA]:0x%x", cmd_decode->input.bitstream_addr[VPU_KVA]);
+		}
+
+		if (cmd_decode->input.bitstream_addr_2[VPU_KVA] != 0ULL) {
+			vetc_iounmap((void *)cmd_decode->input.bitstream_addr_2[VPU_KVA]);
+			cmd_decode->input.bitstream_addr_2[VPU_KVA] = 0ULL;
+			dlog_info("unmap input.bitstream_addr_2[VPU_KVA]:0x%x", cmd_decode->input.bitstream_addr_2[VPU_KVA]);
+		}
+	}
+
 	if (ret != 0) {
 		err_info("ret:%d", ret);
 	}
@@ -993,34 +1202,31 @@ static int vmgr_dec_decode_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_
 static int vmgr_dec_buf_clear_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
 {
 	int ret = 0;
-	vdec_v3_buf_clear_t *cmd_buf_clear = (vdec_v3_buf_clear_t *)cmd->args;
-
-	if (drv_info->dec_init_info.enable_dma_buf_id == 1U) {
-		if (cmd_buf_clear->dma_buf_id >= 0) {
-			(void)tcc_mem_release_dma_buf(cmd_buf_clear->dma_buf_id);
-		} else {
-			dlog_info("invalid dma_buf_id:%d, clear index:%d", cmd_buf_clear->dma_buf_id, cmd_buf_clear->index);
-		}
-	}
 
 	return ret;
 }
 
+static int vmgr_dec_drain_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
+{
+	int ret = 0;
+	vdec_v3_drain_t *cmd_drain = (vdec_v3_drain_t *)cmd->args;
+
+	dlog_info("drain done with ret(0x%x), idx:%d/%d, status:%d/%d, resoultion:%d x %d, crop:%d,%d - %d,%d, interlace:%d",
+				cmd->result,
+				cmd_drain->output.out_info.display_idx, cmd_drain->output.out_info.decoded_idx,
+				cmd_drain->output.out_info.display_status, cmd_drain->output.out_info.decoded_status,
+				cmd_drain->output.out_info.display_width, cmd_drain->output.out_info.display_height,
+				cmd_drain->output.out_info.display_crop.left, cmd_drain->output.out_info.display_crop.top,
+				cmd_drain->output.out_info.display_crop.right, cmd_drain->output.out_info.display_crop.bottom,
+				cmd_drain->output.out_info.interlaced_frame);
+
+	return ret;
+}
+
+
 static int vmgr_dec_flush_postproc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_info_t *drv_info)
 {
 	int ret = 0;
-
-#if defined(ENABLE_AUTO_FRAMESKIP)
-	//frame skip control for auto skip mode
-	drv_info->internal_skip_mode = VPU_FRAMESKIP_NON_I;
-#endif //defined(ENABLE_AUTO_FRAMESKIP)
-
-#if defined(ENABLE_INTERLACE_DELAY_PROCESS)
-	cmd->drv_info->initial_wakeup_poll = 0U;
-
-	//flush delay queue, if enabled
-	vmgr_list_flush_sync(cmd->drv_info->delay_queue);
-#endif
 
 	return ret;
 }
@@ -1060,6 +1266,12 @@ static int vmgr_decode_post_proc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_inf
 	}
 	break;
 
+	case VPU_CMD_DEC_DRAIN:
+	{
+		ret = vmgr_dec_drain_postproc(mgr_ctx, cmd, drv_info);
+	}
+	break;
+
 	case VPU_CMD_DEC_FLUSH:
 	{
 		ret = vmgr_dec_flush_postproc(mgr_ctx, cmd, drv_info);
@@ -1068,10 +1280,31 @@ static int vmgr_decode_post_proc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd, vpu_drv_inf
 
 	case VPU_CMD_DEC_CLOSE:
 	{
-		drv_info->handle = 0x00;
-		drv_info->opened = false;
-		(void)vmem_proc_free_memory(cmd->drv_id);
+		vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
+
+		// Unmap external bitstream buffer if it was mapped via vetc_ioremap
+		if ((drv_info->dec_init_info.enable_external_bitstream_buffer == 1U) && (alloc_info->bitstream_buf.addr[VPU_KVA] != 0)) {
+			vpu_addr_t kva_to_unmap = alloc_info->bitstream_buf.addr[VPU_KVA];
+			vetc_iounmap((void *)kva_to_unmap);
+			alloc_info->bitstream_buf.addr[VPU_KVA] = (vpu_addr_t)0ULL;
+			alloc_info->bitstream_buf.addr[VPU_PA] = (vpu_addr_t)0ULL;
+			alloc_info->bitstream_buf.size = 0;
+			dlog_info("unmapped external bitstream buffer was KVA:0x%llx", (unsigned long long)kva_to_unmap);
+		}
+
+		if ((alloc_info->seqhead_bitstream_buf.addr[VPU_KVA] != 0ULL) && (drv_info->dec_init_info.enable_dma_buf_id == 1U)) {
+			vpu_addr_t kva_to_unmap = alloc_info->seqhead_bitstream_buf.addr[VPU_KVA];
+			vetc_iounmap((void *)kva_to_unmap);
+			alloc_info->seqhead_bitstream_buf.addr[VPU_KVA] = (vpu_addr_t)0ULL;
+			alloc_info->seqhead_bitstream_buf.addr[VPU_PA] = (vpu_addr_t)0ULL;
+			alloc_info->seqhead_bitstream_buf.size = 0;
+			dlog_info("unmapped seqhead_bitstream_buf was KVA:0x%llx", (unsigned long long)kva_to_unmap);
+		}
+
+		(void)vmem_proc_free_memory(cmd->pmap_type);
 		(void)vmgr_release_ip_parameter(drv_info);
+
+		vmgr_list_flush_result(&mgr_ctx->comm_data, drv_info->drv_id, drv_info->op_type);
 	}
 	break;
 
@@ -1107,11 +1340,21 @@ int vmgr_decode_proc(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd)
 		if (ret == 0) {
 			detail_info("- cmd:%s", vmgr_cmd_name(cmd->cmd_type));
 
-			cmd->result = each_ip->proc_decode(mgr_ctx, cmd->cmd_type, cmd, drv_info);
+			// Skip actual proc if VDEC_V3_FLUSH_INTERLACE_DELAY_QUEUE flag is set
+			if ((cmd->cmd_type == VPU_CMD_DEC_FLUSH) && (cmd->args != NULL)) {
+				vdec_v3_flush_t *arg_flush = (vdec_v3_flush_t *)cmd->args;
+				if ((arg_flush->option & VDEC_V3_FLUSH_INTERLACE_DELAY_QUEUE) != 0) {
+					dlog_info("flush: skip actual proc, only interlace delay queue will be flushed");
+					cmd->result = VPU_RETCODE_SUCCESS;
+				} else {
+					cmd->result = each_ip->proc_decode(mgr_ctx, cmd->cmd_type, cmd, drv_info);
+				}
+			} else {
+				cmd->result = each_ip->proc_decode(mgr_ctx, cmd->cmd_type, cmd, drv_info);
+			}
 
 			detail_info("+ cmd:%s, ret:%d", vmgr_cmd_name(cmd->cmd_type), cmd->result);
 
-			//post-processing
 			ret = vmgr_decode_post_proc(mgr_ctx, cmd, drv_info);
 		}
 	}

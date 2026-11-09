@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
- * SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
  * Copyright 2025 Telechips Inc.
  * Contact: shkim@telechips.com
  */
@@ -120,6 +120,16 @@ typedef unsigned long codec_addr_t;	// address - 32 bit
 #		endif
 #	endif
 
+enum seq_change_type {
+	CHANGE_RESOLUTION = 0x00000001,
+	CHANGE_BITDEPTH   = 0x00000002,
+	CHANGE_DPB_COUNT  = 0x00000004,
+	CHANGE_PROFILE    = 0x00000008,
+	CHANGE_SEQUENCE   = 0x00000010,
+	CHANGE_MAX        = 0x0000FFFF,
+	CHANGE_BOUND      = 0x7FFFFFFF
+};
+
 #endif	//INC_DEVICE_TREE_PMAP
 
 #define COMP_Y 0
@@ -160,19 +170,20 @@ typedef unsigned long codec_addr_t;	// address - 32 bit
  * Decoding Status
  */
 
-#define VPU_DEC_SUCCESS                           1
-#define VPU_DEC_INFO_NOT_SUFFICIENT_SPS_PPS_BUFF  2
-#define VPU_DEC_INFO_NOT_SUFFICIENT_SLICE_BUFF    3
-#define VPU_DEC_BUF_FULL                          4
-#define VPU_DEC_SUCCESS_FIELD_PICTURE             5
-#define VPU_DEC_DETECT_RESOLUTION_CHANGE          6
-#define VPU_DEC_INVALID_INSTANCE                  7
-#define VPU_DEC_DETECT_DPB_CHANGE                 8
-#define VPU_DEC_QUEUEING_FAIL                     9
-#define VPU_DEC_VP9_SUPER_FRAME                   10
-#define VPU_DEC_CQ_EMPTY                          11
-#define VPU_DEC_REPORT_NOT_READY                  12
-#define VPU_DEC_FW_PENDING                        30
+#define VPU_DEC_SUCCESS                           (1)
+#define VPU_DEC_INFO_NOT_SUFFICIENT_SPS_PPS_BUFF  (2)
+#define VPU_DEC_INFO_NOT_SUFFICIENT_SLICE_BUFF    (3)
+#define VPU_DEC_BUF_FULL                          (4)
+#define VPU_DEC_SUCCESS_FIELD_PICTURE             (5)
+#define VPU_DEC_DETECT_SEQUENCE_CHANGE            (6)
+#define VPU_DEC_INVALID_INSTANCE                  (7)
+#define VPU_DEC_DETECT_DPB_CHANGE                 (8)
+#define VPU_DEC_QUEUEING_FAIL                     (9)
+#define VPU_DEC_VP9_SUPER_FRAME                   (10)
+#define VPU_DEC_CQ_EMPTY                          (11)
+#define VPU_DEC_REPORT_NOT_READY                  (12)
+#define VPU_DEC_FW_PENDING                        (30)
+
 
 /*!
  * Decoder Op Code
@@ -237,7 +248,7 @@ typedef unsigned long codec_addr_t;	// address - 32 bit
 
 #define MPEG4_VOL_HEADER                          0x00
 #define MPEG4_VOS_HEADER                          0x01
-#define MPEG4_VIS_HEADER                          0x02
+#define MPEG4_VO_HEADER                           0x02
 #define AVC_SPS_RBSP                              0x10
 #define AVC_PPS_RBSP                              0x11
 #define HEVC_VPS_RBSP                             0x04

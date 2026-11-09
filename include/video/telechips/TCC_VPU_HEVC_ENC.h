@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
- * SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
  * Copyright 2025 Telechips Inc.
  * Contact: shkim@telechips.com
  */
@@ -20,15 +20,15 @@
 #endif
 
 // HEVC/H.265 Main Profile @ L5.0 High-tier
-#define VPU_HEVC_ENC_PROFILE  1      //!< Main Profile
-#define VPU_HEVC_ENC_MAX_LEVEL 50 //!< level 5.0
+#define VPU_HEVC_ENC_PROFILE            1      //!< Main Profile
+#define VPU_HEVC_ENC_MAX_LEVEL          50 //!< level 5.0
 
 
-#define VPU_HEVC_ENC_MAX_WIDTH   3840  //!< Max resolution: widthxheight = 3840x2160
-#define VPU_HEVC_ENC_MAX_HEIGHT  2160
+#define VPU_HEVC_ENC_MAX_WIDTH          3840  //!< Max resolution: widthxheight = 3840x2160
+#define VPU_HEVC_ENC_MAX_HEIGHT         2160
 
-#define VPU_HEVC_ENC_MIM_WIDTH   256  //!<Min resolution: widthxheight = 256x128
-#define VPU_HEVC_ENC_MIM_HEIGHT  128
+#define VPU_HEVC_ENC_MIM_WIDTH          256  //!<Min resolution: widthxheight = 256x128
+#define VPU_HEVC_ENC_MIM_HEIGHT         128
 
 #define VPU_HEVC_ENC_MAX_NUM_INSTANCE	8
 
@@ -38,15 +38,15 @@
 // (2) VPU_CAL_HEVC_ENC_FRAME_BUF_SIZE
 // (3) VPU_HEVC_ENC_STREAM_BUF_SIZE
 
-#define VPU_HEVC_ENC_MAX_CODE_BUF_SIZE		(1024*1024)
-#define VPU_HEVC_ENC_TEMPBUF_SIZE		(2*1024*1024)
-#define VPU_HEVC_ENC_SEC_AXI_BUF_SIZE		(256*1024)
-#define VPU_HEVC_ENC_STACK_SIZE			(8*1024)
-#define VPU_HEVC_ENC_WORKBUF_SIZE		(3*1024*1024)
-#define VPU_HEVC_ENC_HEADER_BUF_SIZE		(16*1024)
+#define VPU_HEVC_ENC_MAX_CODE_BUF_SIZE  (1024 * 1024)
+#define VPU_HEVC_ENC_TEMPBUF_SIZE       (2 * 1024 * 1024)
+#define VPU_HEVC_ENC_SEC_AXI_BUF_SIZE   (256 * 1024)
+#define VPU_HEVC_ENC_STACK_SIZE         (8 * 1024)
+#define VPU_HEVC_ENC_WORKBUF_SIZE       (3 * 1024 * 1024)
+#define VPU_HEVC_ENC_HEADER_BUF_SIZE    (16 * 1024)
 
-#define VPU_HEVC_ENC_SIZE_BIT_WORK			(VPU_HEVC_ENC_MAX_CODE_BUF_SIZE + VPU_HEVC_ENC_TEMPBUF_SIZE + VPU_HEVC_ENC_SEC_AXI_BUF_SIZE + VPU_HEVC_ENC_STACK_SIZE)
-#define VPU_HEVC_ENC_WORK_CODE_BUF_SIZE	(VPU_HEVC_ENC_SIZE_BIT_WORK + ((VPU_HEVC_ENC_WORKBUF_SIZE+VPU_HEVC_ENC_HEADER_BUF_SIZE)*VPU_HEVC_ENC_MAX_NUM_INSTANCE))
+#define VPU_HEVC_ENC_SIZE_BIT_WORK      (VPU_HEVC_ENC_MAX_CODE_BUF_SIZE + VPU_HEVC_ENC_TEMPBUF_SIZE + VPU_HEVC_ENC_SEC_AXI_BUF_SIZE + VPU_HEVC_ENC_STACK_SIZE)
+#define VPU_HEVC_ENC_WORK_CODE_BUF_SIZE (VPU_HEVC_ENC_SIZE_BIT_WORK + ((VPU_HEVC_ENC_WORKBUF_SIZE+VPU_HEVC_ENC_HEADER_BUF_SIZE)*VPU_HEVC_ENC_MAX_NUM_INSTANCE))
 
 
 // Calculation formula = FrameCount * Align1M( ( Align256(width) * Align64(height) * 69 / 32 + 20*1024 ) )
@@ -58,19 +58,21 @@
 #if !defined(ALIGNED_SIZE_VPU_HEVC_ENC)
 #define ALIGNED_SIZE_VPU_HEVC_ENC(buffer_size, align) (((unsigned int)(buffer_size) + ((align)-1)) & ~((align)-1))
 #endif
-#define VPU_CAL_HEVC_ENC_ONE_FRAME_BUF_SIZE(width, height) ALIGNED_SIZE_VPU_HEVC_ENC((ALIGNED_SIZE_VPU_HEVC_ENC((width), 256)*ALIGNED_SIZE_VPU_HEVC_ENC((height), 64)*69/32 + (20*1024)), (1024*1024))
+#define VPU_CAL_HEVC_ENC_ONE_FRAME_BUF_SIZE(width, height) ALIGNED_SIZE_VPU_HEVC_ENC((ALIGNED_SIZE_VPU_HEVC_ENC((width), 256) * \
+			ALIGNED_SIZE_VPU_HEVC_ENC((height), 64) * 69 / 32 + (20 * 1024)), (1024 * 1024))
 #define VPU_CAL_HEVC_ENC_FRAME_BUF_SIZE(width, height, frame_count)   (VPU_CAL_HEVC_ENC_ONE_FRAME_BUF_SIZE(width, height) * (frame_count))
 
-#define VPU_HEVC_ENC_STREAM_BUF_SIZE			0x00BDEC00 //!< A maximum bitstream buffer size is the same size of uncompressed frame size.
-																				 //!< HD - 1080p @ L4.1 Main Profile : 2.97 Mbytes  (0x002F8800)
-																				 //!< 4K - 3840x2160 @ L5.0 Main Profile : 11.87 Mbytes (0x00BDEC00)
+#define VPU_HEVC_ENC_STREAM_BUF_SIZE	0x00BDEC00 //!< A maximum bitstream buffer size is the same size of uncompressed frame size.
+													//!< HD - 1080p @ L4.1 Main Profile : 2.97 Mbytes  (0x002F8800)
+													//!< 4K - 3840x2160 @ L5.0 Main Profile : 11.87 Mbytes (0x00BDEC00)
 
-#define VPU_CAL_HEVC_ENC_PROCBUFFER(width, height, frame_count)  (ALIGNED_SIZE_VPU_HEVC_ENC(VPU_HEVC_ENC_STREAM_BUF_SIZE, (1024*1024)) + VPU_CAL_HEVC_ENC_FRAME_BUF_SIZE(width, height, frame_count)) //frame_count = 2;
+#define VPU_CAL_HEVC_ENC_PROCBUFFER(width, height, frame_count)  (ALIGNED_SIZE_VPU_HEVC_ENC(VPU_HEVC_ENC_STREAM_BUF_SIZE, \
+			(1024 * 1024)) + VPU_CAL_HEVC_ENC_FRAME_BUF_SIZE(width, height, frame_count)) //frame_count = 2;
 
-#define VPU_HEVC_ENC_USERDATA_BUF_SIZE		(512*1024)
 
-#define VPU_HEVC_ENC_MIN_BUF_START_ADDR_ALIGN	(4*1024)	//VPU_MIM_BUF_SIZE_ALIGN
-#define VPU_HEVC_ENC_MIN_BUF_SIZE_ALIGN		(4*1024)	//VPU_MIM_BUF_START_ADD_ALIGN
+#define VPU_HEVC_ENC_USERDATA_BUF_SIZE          (512 * 1024)
+#define VPU_HEVC_ENC_MIN_BUF_START_ADDR_ALIGN   (4 * 1024)  //VPU_MIM_BUF_SIZE_ALIGN
+#define VPU_HEVC_ENC_MIN_BUF_SIZE_ALIGN         (4 * 1024)  //VPU_MIM_BUF_START_ADD_ALIGN
 
 
 #ifndef STD_HEVC_ENC
@@ -435,11 +437,11 @@ typedef struct hevc_enc_header_t {
  * \return
  *		If successful, TCC_VPU_HEVC_ENC returns 0 or plus. Otherwise, it returns a minus value.
  * \example
- *     TCC_VPU_HEVC_ENC( VPU_ENC_INIT                     , codec_handle_t*     , hevc_enc_init_t*      , hevc_enc_initial_info_t*);
- *     TCC_VPU_HEVC_ENC( VPU_ENC_REG_FRAME_BUFFER, codec_handle_t*     , hevc_enc_buffer_t*   , (void*)NULL);
- *     TCC_VPU_HEVC_ENC( VPU_ENC_PUT_HEADER         , codec_handle_t*     , hevc_enc_header_t*  , (void*)NULL);
- *     TCC_VPU_HEVC_ENC( VPU_ENC_ENCODE               , codec_handle_t*     , hevc_enc_input_t*    , hevc_enc_output_t*);
- *     TCC_VPU_HEVC_ENC( VPU_ENC_CLOSE                  , codec_handle_t*     , (void*)NULL            , (void*)NULL);
+ *     TCC_VPU_HEVC_ENC( VPU_ENC_INIT            , codec_handle_t *, hevc_enc_init_t   *, hevc_enc_initial_info_t *);
+ *     TCC_VPU_HEVC_ENC( VPU_ENC_REG_FRAME_BUFFER, codec_handle_t *, hevc_enc_buffer_t *, (void *)NULL);
+ *     TCC_VPU_HEVC_ENC( VPU_ENC_PUT_HEADER      , codec_handle_t *, hevc_enc_header_t *, (void *)NULL);
+ *     TCC_VPU_HEVC_ENC( VPU_ENC_ENCODE          , codec_handle_t *, hevc_enc_input_t  *, hevc_enc_output_t *);
+ *     TCC_VPU_HEVC_ENC( VPU_ENC_CLOSE           , codec_handle_t *, (void*)NULL        , (void *)NULL);
  ********************************************************************************
  */
 codec_result_t

@@ -1,8 +1,8 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc.
-* Contact: jayhouse@telechips.com
-*/
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef VPU_COMM_H
 #define VPU_COMM_H
@@ -81,9 +81,6 @@
 #endif
 #endif
 
-#include <video/telechips/TCCxxxx_VPU_CODEC_COMMON.h>
-
-
 #if defined(USE_ACCESS_POINT)
 #define vpu_check_fourcc(a, b, c, d)\
 	(((__u32)(a) | ((__u32)(b) << 8U)) | (((__u32)(c) << 16U) | ((__u32)(d) << 24U)))
@@ -149,6 +146,9 @@ typedef int (*tccfp_vpu_proc_t)(int, codec_handle_t *, void *, void *);
 
 #define VPU_DONOTHING(fmt, ...) do { (void)(0); } while (0)
 
+#define VPU_ALIGN_UP(size, align)   (((size) + (align) - 1) & ~((align) - 1))
+#define VPU_ALIGN_DOWN(size, align) ((size) & ~((align) - 1))
+
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 #	define VREMOVE_RET_TYPE void
@@ -164,6 +164,7 @@ static inline int vremove_return(void) { return 0; }
 #define CODEC_NAME_MPEG2	"mpeg-1/2"
 #define CODEC_NAME_MPEG4	"mpeg-4"
 #define CODEC_NAME_H263		"h.263"
+#define CODEC_NAME_DIVX		"divx"
 #define CODEC_NAME_AVS		"avs"
 #define CODEC_NAME_MJPEG	"mjpeg"
 #define CODEC_NAME_VP8		"vp8"

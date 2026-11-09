@@ -1,8 +1,8 @@
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
 /*
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc.
-* Contact: jayhouse@telechips.com
-*/
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 
@@ -40,7 +40,6 @@ static vpu_mgr_t *vpu_hevc_enc_mgr_ctx = INITIAL_NULL;
 
 static void __iomem *hevc_enc_vidsys_conf_reg = INITIAL_NULL;
 
-//static unsigned char str_cmd_time_out[] = "hevc enc vmgr_internal_handler timed_out";
 static unsigned char str_cmd_init[] = "hevc enc vmgr_internal_handler timed_out";
 
 #define HEVC_ENC_ACCESSPOINT_PATH	 "/proc/hevc_enc"
@@ -61,7 +60,8 @@ static int tcc_vpu_hevc_enc_l(vpu_accesspoint_t *vpu_ap, int Op, codec_handle_t 
 
 static int vmgr_hevc_enc_internal_handler(void)
 {
-	int ret, ret_code = RETCODE_INTR_DETECTION_NOT_ENABLED;
+	long ret;
+	int ret_code = RETCODE_INTR_DETECTION_NOT_ENABLED;
 	vpu_mgr_t *mgr_ctx = vpu_hevc_enc_mgr_ctx;
 
 	if (mgr_ctx != NULL) {
@@ -82,28 +82,12 @@ static int vmgr_hevc_enc_internal_handler(void)
 				V_DBG(VPU_DBG_INTERRUPT, "Success-2: vpu hevc enc operation!! (isr cnt:)");
 				ret_code = RETCODE_SUCCESS;
 			} else {
-				//FIXME : add debugingg cmd, frame count, frame length
-				/*
-				V_DBG(VPU_DBG_ERROR,
-				"[CMD 0x%x][ret:%d]: vpu timed_out(ref %d msec) => oper_intr[%d], [%d]th frame len %d",
-				  mgr_ctx->current_cmd,
-				  ret,
-				  timeout,
-				  atomic_read(&mgr_ctx->oper_intr),
-				  vmgr_hevc_enc_data.nDecode_Cmd,
-				  vmgr_hevc_enc_data.szFrame_Len
-				);
-				*/
 				vetc_dump_reg_all(mgr_ctx->base_addr, "vmgr_internal_handler timed_out");
-
 				ret_code = RETCODE_CODEC_EXIT;
 			}
 		}
 
 		atomic_set(&mgr_ctx->oper_intr, 0);
-
-		//FIXME : add debugging for irq and register
-		//vmgr_hevc_enc_status_clear(mgr_ctx->base_addr);
 	}
 
 	return ret_code;
@@ -186,39 +170,84 @@ static int vmgr_hevc_enc_init(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_i
 		pEncInit->m_iBitstreamBufferSize,
 		pEncInit->m_bCbCrInterleaveMode);
 
-	if ((arg_init_in->rc.initial_qp == 0) &&
-		(arg_init_in->rc.intra_qp_max == 0) && (arg_init_in->rc.inter_qp_max == 0) &&
-		(arg_init_in->rc.intra_qp_min == 0) && (arg_init_in->rc.inter_qp_min == 0)) {
-		pEncInit->m_iUseSpecificRcOption = 0;
-		pEncInit->m_stRcInit.m_Reserved[0] = 0;
-	} else {
-		pEncInit->m_iUseSpecificRcOption = 1;
-		pEncInit->m_stRcInit.m_Reserved[0] = 1;
+	pEncInit->m_iUseSpecificRcOption = arg_init_in->use_specific_rc_option;
 
-		if (arg_init_in->rc.initial_qp > 0) {
-			pEncInit->m_stRcInit.m_Reserved[0] |= 0x0100U;
-			pEncInit->m_stRcInit.m_Reserved[5] = arg_init_in->rc.initial_qp;
+	if (pEncInit->m_iUseSpecificRcOption == 1) {
+
+		if (arg_init_in->rc.use_qp_option != 0) {
+			pEncInit->m_stRcInit.m_iUseQpOption = 0x01; //enable
+			dlog_henc("[id:%u] use_qp_option: %d", drv_id, arg_init_in->rc.use_qp_option);
 		}
 
-		if (arg_init_in->rc.intra_qp_max > 0) {
-			pEncInit->m_stRcInit.m_Reserved[0] |= 0x0020U;
-			pEncInit->m_stRcInit.m_Reserved[2] = arg_init_in->rc.intra_qp_max;
+		if ((arg_init_in->rc.use_qp_option & 0x01) != 0) {
+			pEncInit->m_stRcInit.m_iIntraQpMin = arg_init_in->rc.intra_qp_min;
+			pEncInit->m_stRcInit.m_iUseQpOption |= 0x0010;
+			dlog_henc("[id:%u] intra_qp_min: %d", drv_id, arg_init_in->rc.intra_qp_min);
 		}
 
-		if (arg_init_in->rc.inter_qp_max > 0) {
-			pEncInit->m_stRcInit.m_Reserved[0] |= 0x0080U;
-			pEncInit->m_stRcInit.m_Reserved[4] = arg_init_in->rc.inter_qp_max;
+		if (((arg_init_in->rc.use_qp_option & (0x01 << 1)) != 0)) {
+			pEncInit->m_stRcInit.m_iIntraQpMax = arg_init_in->rc.intra_qp_max;
+			pEncInit->m_stRcInit.m_iUseQpOption |= 0x0020;
+			dlog_henc("[id:%u] intra_qp_max: %d", drv_id, arg_init_in->rc.intra_qp_max);
 		}
 
-		if (arg_init_in->rc.intra_qp_min > 0) {
-			pEncInit->m_stRcInit.m_Reserved[0] |= 0x0010U;
-			pEncInit->m_stRcInit.m_Reserved[1] = arg_init_in->rc.intra_qp_min;
+		if (((arg_init_in->rc.use_qp_option & (0x01 << 2)) != 0)) {
+			pEncInit->m_stRcInit.m_iInterQpMin = arg_init_in->rc.inter_qp_min;
+			pEncInit->m_stRcInit.m_iUseQpOption |= 0x0040;
+			dlog_henc("[id:%u] inter_qp_min: %d", drv_id, arg_init_in->rc.inter_qp_min);
 		}
 
-		if (arg_init_in->rc.inter_qp_min > 0) {
-			pEncInit->m_stRcInit.m_Reserved[0] |= 0x0040U;
-			pEncInit->m_stRcInit.m_Reserved[3] = arg_init_in->rc.inter_qp_min;
+		if (((arg_init_in->rc.use_qp_option & (0x01 << 3)) != 0)) {
+			pEncInit->m_stRcInit.m_iInterQpMax = arg_init_in->rc.inter_qp_max;
+			pEncInit->m_stRcInit.m_iUseQpOption |= 0x0080;
+			dlog_henc("[id:%u] inter_qp_max: %d", drv_id, arg_init_in->rc.inter_qp_max);
 		}
+
+		if (((arg_init_in->rc.use_qp_option & (0x01 << 4)) != 0)) {
+			pEncInit->m_stRcInit.m_iInitialIntraRcQp = arg_init_in->rc.initial_intra_qp;
+			pEncInit->m_stRcInit.m_iUseQpOption |= 0x0100;
+			dlog_henc("[id:%u] initial_intra_qp: %d", drv_id, arg_init_in->rc.initial_intra_qp);
+		}
+
+		if (((arg_init_in->rc.use_qp_option & (0x01 << 5)) != 0)) {
+			pEncInit->m_stRcInit.m_iInitialInterRcQp = arg_init_in->rc.initial_inter_qp;
+			pEncInit->m_stRcInit.m_iUseQpOption |= 0x0200;
+			dlog_henc("[id:%u] initial_inter_qp: %d", drv_id, arg_init_in->rc.initial_inter_qp);
+		}
+
+		if (arg_init_in->rc.trans_kbps > 0) {
+			pEncInit->m_stRcInit.m_iTransKbps = arg_init_in->rc.trans_kbps;
+			pEncInit->m_stRcInit.m_iUseBitrateOption = 0x05;
+			dlog_henc("[id:%u] trans_kbps: %d", drv_id, arg_init_in->rc.trans_kbps);
+		}
+
+		dlog_henc("[id:%u] use qp option: %d, intra_qp_min: %d, intra_qp_max: %d, inter_qp_min: %d, inter_qp_max: %d, initial_intra_qp: %d, initial_inter_qp: %d",
+			drv_id, pEncInit->m_stRcInit.m_iUseQpOption, pEncInit->m_stRcInit.m_iIntraQpMin, pEncInit->m_stRcInit.m_iIntraQpMax,
+			pEncInit->m_stRcInit.m_iInterQpMin, pEncInit->m_stRcInit.m_iInterQpMax,
+			pEncInit->m_stRcInit.m_iInitialIntraRcQp, pEncInit->m_stRcInit.m_iInitialInterRcQp);
+		dlog_henc("[id:%u] use specific rc option: %d, use bitrate option: %d, trans kbps: %d, target kbps: %d",
+			drv_id, pEncInit->m_iUseSpecificRcOption, pEncInit->m_stRcInit.m_iUseBitrateOption, pEncInit->m_stRcInit.m_iTransKbps, pEncInit->m_iTargetKbps);
+	}
+
+	if (arg_init_in->enable_vui_info == 1U) {
+		pEncInit->m_uiVuiParamOption = 1U;
+		pEncInit->m_stVuiParam.video_signal_type_present_flag = arg_init_in->vui_info.video_signal_type_present_flag;
+		pEncInit->m_stVuiParam.video_format = arg_init_in->vui_info.video_format;
+		pEncInit->m_stVuiParam.video_full_range_flag = arg_init_in->vui_info.video_full_range_flag;
+		pEncInit->m_stVuiParam.colour_description_present_flag = arg_init_in->vui_info.colour_description_present_flag;
+		pEncInit->m_stVuiParam.colour_primaries = arg_init_in->vui_info.colour_primaries;
+		pEncInit->m_stVuiParam.transfer_characteristics = arg_init_in->vui_info.transfer_characteristics;
+		pEncInit->m_stVuiParam.matrix_coeffs = arg_init_in->vui_info.matrix_coeffs;
+
+		detail_henc("[id:%u] VUI: vstpf=%d, vf=%d, vfr=%d, cdf=%d, cp=%d, tc=%d, mc=%d",
+			drv_id,
+			arg_init_in->vui_info.video_signal_type_present_flag,
+			arg_init_in->vui_info.video_format,
+			arg_init_in->vui_info.video_full_range_flag,
+			arg_init_in->vui_info.colour_description_present_flag,
+			arg_init_in->vui_info.colour_primaries,
+			arg_init_in->vui_info.transfer_characteristics,
+			arg_init_in->vui_info.matrix_coeffs);
 	}
 
 	//debug settings for vpu_lib: echo 0xPXABBB > /sys/module/vpu/parameters/vdbg_lib
@@ -229,14 +258,14 @@ static int vmgr_hevc_enc_init(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_i
 		// Extract codec_ip (A part), please refer to enum vpu_ip_type
 		// VPU_IP_C7(D6) = 1, VPU_IP_4KD2 = 2, VPU_IP_HEVC_ENC = 3, VPU_IP_HEVC_ENC2 = 4, VPU_IP_JPU_C6 = 5, VPU_IP_HEVC_DEC
 		codec_ip = (vpulib_dbg_param & 0x00F000U) >> 12;
-		V_DBG(VPU_DBG_ERROR, "[VPU_HEVC_ENC] codec_ip: %d", codec_ip);
+		err_henc("codec_ip: %d", codec_ip);
 
 		// Check if codec_ip matches desired value
 		if (codec_ip == VPU_IP_HEVC_ENC) {
 			// Extract log_mask (BBB part)
 			unsigned int log_mask = (vpulib_dbg_param & 0x000FFFU);
 
-			V_DBG(VPU_DBG_ERROR, "[VPU_HEVC_ENC] log_mask: %d (%x)", log_mask, log_mask);
+			err_henc("log_mask: %d (%x)", log_mask, log_mask);
 			ip_param->enc_log.pfLogPrintCb = (void (*)(const char *, ...))vpu_printk;
 			ip_param->enc_log.stLogLevel.bVerbose = (log_mask & 1U) ? 1 : 0;
 			ip_param->enc_log.stLogLevel.bDebug   = (log_mask & 2U) ? 1 : 0;
@@ -319,6 +348,7 @@ static int vmgr_hevc_enc_put_header(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu
 
 	dlog_henc("[id:%u] VPU_ENC_PUT_HEADER In, codec id:%d, bitstream addr:%x/%x, size:%d, header type:0x%x",
 				drv_id,
+				drv_info->codec_id,
 				arg_putheader->bitstream_buffer_addr[VPU_PA],
 				arg_putheader->bitstream_buffer_addr[VPU_KVA],
 				arg_putheader->bitstream_buffer_size,
@@ -368,6 +398,54 @@ static int vmgr_hevc_enc_put_header(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu
 	return ret;
 }
 
+static int vmgr_hevc_enc_set_encode_output(vpu_drv_info_t *drv_info, venc_v3_encode_out_t *arg_encode_out, hevc_enc_output_t *enc_output)
+{
+	int ret = 0;
+
+	if ((drv_info != NULL) && (arg_encode_out != NULL) && (enc_output != NULL)) {
+		unsigned int drv_id = drv_info->drv_id;
+
+		arg_encode_out->encoded_stream_addr[VPU_PA] = enc_output->m_BitstreamOutAddr[VPU_PA];
+		arg_encode_out->encoded_stream_addr[VPU_KVA] = enc_output->m_BitstreamOutAddr[VPU_KVA];
+		arg_encode_out->encoded_stream_size = enc_output->m_iBitstreamOutSize;
+
+		switch (enc_output->m_iPicType) {
+		case PIC_TYPE_I:
+			arg_encode_out->pic_type = VPU_PICTURE_I;
+		break;
+
+		case PIC_TYPE_P:
+			arg_encode_out->pic_type = VPU_PICTURE_P;
+		break;
+
+		case PIC_TYPE_B:
+			arg_encode_out->pic_type = VPU_PICTURE_B;
+		break;
+
+		case PIC_TYPE_IDR:
+			arg_encode_out->pic_type = VPU_PICTURE_IDR;
+		break;
+
+		case PIC_TYPE_B_PB:
+			arg_encode_out->pic_type = VPU_PICTURE_B_PB;
+		break;
+
+		default:
+			arg_encode_out->pic_type = VPU_PICTURE_MAX;
+		break;
+		}
+
+		arg_encode_out->info.avg_qp = enc_output->m_iAvgQp;
+
+		detail_henc("[id:%u] VPU_ENC_ENCODE success, pic type:%d, addr:%x/%x, size:%d, avg_qp:%d",
+			drv_id,
+			arg_encode_out->pic_type, arg_encode_out->encoded_stream_addr[VPU_PA], arg_encode_out->encoded_stream_addr[VPU_KVA],
+			arg_encode_out->encoded_stream_size, arg_encode_out->info.avg_qp);
+	}
+
+	return ret;
+}
+
 static int vmgr_hevc_enc_encode(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_info_t *drv_info)
 {
 	int ret = 0;
@@ -378,85 +456,55 @@ static int vmgr_hevc_enc_encode(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv
 	vpu_hevc_enc_papam_t *ip_param = (vpu_hevc_enc_papam_t *)drv_info->ip_param;
 
 	venc_v3_encode_t *arg_encode = (venc_v3_encode_t *)cmd_info->args;
-	venc_v3_encode_in_t *arg_init_in = &arg_encode->input;
-	venc_v3_encode_out_t *arg_init_out = &arg_encode->output;
+	venc_v3_encode_in_t *arg_encode_in = &arg_encode->input;
+	venc_v3_encode_out_t *arg_encode_out = &arg_encode->output;
 
 	hevc_enc_input_t *pEncInput = &ip_param->enc_input;
 	hevc_enc_output_t *pEncOutput = &ip_param->enc_output;
 
 	detail_henc("[id:%u] VPU_ENC_ENCODE in", drv_id, ret);
 
-	detail_henc("[id:%u] encode input, pic_y_addr:0x%x, pic_cb_addr:0x%x, pic_cr_addr:0x%x", drv_id, arg_init_in->pic_y_addr, arg_init_in->pic_cb_addr, arg_init_in->pic_cr_addr);
-	detail_henc("[id:%u] force_i_picture:%d, skip_picture:%d, quant_param:%d", drv_id, arg_init_in->force_i_picture, arg_init_in->skip_picture, arg_init_in->quant_param);
-	detail_henc("[id:%u] bitstream_buffer_addr:0x%x/0x%x, bitstream_buffer_size:%d", drv_id, arg_init_in->bitstream_buffer_addr[VPU_PA], arg_init_in->bitstream_buffer_addr[VPU_KVA], arg_init_in->bitstream_buffer_size);
-	detail_henc("[id:%u] change_rc_param_flag:%d, change_target_kbps:%d, change_framerate:%d, change_key_interval:%d", drv_id, arg_init_in->change_rc_param_flag, arg_init_in->change_target_kbps, arg_init_in->change_framerate, arg_init_in->change_key_interval);
+	detail_henc("[id:%u] encode input, pic_y_addr:0x%x, pic_cb_addr:0x%x, pic_cr_addr:0x%x", drv_id, arg_encode_in->pic_y_addr, arg_encode_in->pic_cb_addr, arg_encode_in->pic_cr_addr);
+	detail_henc("[id:%u] force_i_picture:%d, skip_picture:%d, quant_param:%d", drv_id, arg_encode_in->force_i_picture, arg_encode_in->skip_picture, arg_encode_in->quant_param);
+	detail_henc("[id:%u] bitstream_buffer_addr:0x%x/0x%x, bitstream_buffer_size:%d", drv_id, arg_encode_in->bitstream_buffer_addr[VPU_PA], arg_encode_in->bitstream_buffer_addr[VPU_KVA], arg_encode_in->bitstream_buffer_size);
+	detail_henc("[id:%u] change_rc_param_flag:%d, change_target_kbps:%d, change_framerate:%d, change_key_interval:%d", drv_id, arg_encode_in->change_rc_param_flag, arg_encode_in->change_target_kbps, arg_encode_in->change_framerate, arg_encode_in->change_key_interval);
 
-	pEncInput->m_PicYAddr = arg_init_in->pic_y_addr;
-	pEncInput->m_PicCbAddr = arg_init_in->pic_cb_addr;
-	pEncInput->m_PicCrAddr = arg_init_in->pic_cr_addr;
+	pEncInput->m_PicYAddr = arg_encode_in->pic_y_addr;
+	pEncInput->m_PicCbAddr = arg_encode_in->pic_cb_addr;
+	pEncInput->m_PicCrAddr = arg_encode_in->pic_cr_addr;
 
-	pEncInput->m_iForceIPicture = arg_init_in->force_i_picture;
-	pEncInput->m_iSkipPicture = arg_init_in->skip_picture;
-	pEncInput->m_iQuantParam = arg_init_in->quant_param;
+	pEncInput->m_iForceIPicture = arg_encode_in->force_i_picture;
+	pEncInput->m_iSkipPicture = arg_encode_in->skip_picture;
+	pEncInput->m_iQuantParam = arg_encode_in->quant_param;
 
-	pEncInput->m_BitstreamBufferAddr[VPU_PA] = arg_init_in->bitstream_buffer_addr[VPU_PA];
-	pEncInput->m_BitstreamBufferAddr[VPU_KVA] = arg_init_in->bitstream_buffer_addr[VPU_KVA];
-	pEncInput->m_iBitstreamBufferSize = arg_init_in->bitstream_buffer_size;
+	pEncInput->m_BitstreamBufferAddr[VPU_PA] = arg_encode_in->bitstream_buffer_addr[VPU_PA];
+	pEncInput->m_BitstreamBufferAddr[VPU_KVA] = arg_encode_in->bitstream_buffer_addr[VPU_KVA];
+	pEncInput->m_iBitstreamBufferSize = arg_encode_in->bitstream_buffer_size;
 
-	if ((arg_init_in->change_rc_param_flag & VENC_V3_RC_FLAG_ENABLE) != 0) {
+	pEncInput->m_iChangeRcParamFlag = 0;
+	if ((arg_encode_in->change_rc_param_flag & VENC_V3_RC_FLAG_ENABLE) != 0) {
 		pEncInput->m_iChangeRcParamFlag |= 0x01;
 	}
 
-	if ((arg_init_in->change_rc_param_flag & VENC_V3_RC_FLAG_BITRATE) != 0) {
+	if ((arg_encode_in->change_rc_param_flag & VENC_V3_RC_FLAG_BITRATE) != 0) {
 		pEncInput->m_iChangeRcParamFlag |= (0x01 << 1);
 	}
 
-	if ((arg_init_in->change_rc_param_flag & VENC_V3_RC_FLAG_FRAMERATE) != 0) {
+	if ((arg_encode_in->change_rc_param_flag & VENC_V3_RC_FLAG_FRAMERATE) != 0) {
 		pEncInput->m_iChangeRcParamFlag |= (0x01 << 2);
 	}
 
-	if ((arg_init_in->change_rc_param_flag & VENC_V3_RC_FLAG_KEY_INTERVAL) != 0) {
+	if ((arg_encode_in->change_rc_param_flag & VENC_V3_RC_FLAG_KEY_INTERVAL) != 0) {
 		pEncInput->m_iChangeRcParamFlag |= (0x01 << 3);
 	}
 
-	pEncInput->m_iChangeTargetKbps = arg_init_in->change_target_kbps;
-	pEncInput->m_iChangeFrameRate = arg_init_in->change_framerate;
-	pEncInput->m_iChangeKeyInterval = arg_init_in->change_key_interval;
+	pEncInput->m_iChangeTargetKbps = arg_encode_in->change_target_kbps;
+	pEncInput->m_iChangeFrameRate = arg_encode_in->change_framerate;
+	pEncInput->m_iChangeKeyInterval = arg_encode_in->change_key_interval;
 
 	ret = tcc_vpu_hevc_enc_l(vpu_ap, VPU_ENC_ENCODE, (codec_handle_t *)&pHandle, (void *)pEncInput, (void *)pEncOutput);
 	if (ret == RETCODE_SUCCESS) {
-		arg_init_out->encoded_stream_addr[VPU_PA] = pEncOutput->m_BitstreamOutAddr[VPU_PA];
-		arg_init_out->encoded_stream_addr[VPU_KVA] = pEncOutput->m_BitstreamOutAddr[VPU_KVA];
-		arg_init_out->encoded_stream_size = pEncOutput->m_iBitstreamOutSize;
-
-		switch (pEncOutput->m_iPicType) {
-		case PIC_TYPE_I:
-			arg_init_out->pic_type = VPU_PICTURE_I;
-		break;
-
-		case PIC_TYPE_P:
-			arg_init_out->pic_type = VPU_PICTURE_P;
-		break;
-
-		case PIC_TYPE_B:
-			arg_init_out->pic_type = VPU_PICTURE_B;
-		break;
-
-		case PIC_TYPE_IDR:
-			arg_init_out->pic_type = VPU_PICTURE_IDR;
-		break;
-
-		case PIC_TYPE_B_PB:
-			arg_init_out->pic_type = VPU_PICTURE_B_PB;
-		break;
-
-		default:
-			arg_init_out->pic_type = VPU_PICTURE_MAX;
-		break;
-		}
-
-		detail_henc("[id:%u] VPU_ENC_ENCODE success, pic type:%d, addr:%x/%x, size:%d",
-			drv_id, pEncOutput->m_iPicType, pEncOutput->m_BitstreamOutAddr[VPU_PA], pEncOutput->m_BitstreamOutAddr[VPU_KVA], pEncOutput->m_iBitstreamOutSize);
+		(void)vmgr_hevc_enc_set_encode_output(drv_info, arg_encode_out, pEncOutput);
 	}
 
 	detail_henc("[id:%u] VPU_ENC_ENCODE done, ret:%d", drv_id, ret);
@@ -524,6 +572,7 @@ static int vmgr_hevc_enc_encode_process(void *vpu_private, enum vpu_cmd_type cmd
 		err_henc("[id:%u] unknown command(%d)", drv_id, cmd);
 		ret = -1;
 	}
+	break;
 	}
 
 	ret = vmgr_convert_retcode(ret);
@@ -607,7 +656,7 @@ static vpu_ip_module_t vpu_hevc_enc_module = {
 	.ip_type = VPU_IP_HEVC_ENC,
 	.cq_type = VPU_CQ_LEGACY,
 	.cq_depth = 1,
-	.buffer_mode = VPU_BS_MODE_LINEARBUFFR,
+	.buffer_mode = VPU_BS_MODE_LINEARBUFFER,
 	.internal_timeout_ms = 200,
 	.enc_param_size = sizeof(vpu_hevc_enc_papam_t),
 	.dec_param_size = 0,

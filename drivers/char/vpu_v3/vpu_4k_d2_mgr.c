@@ -1,8 +1,8 @@
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
 /*
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc.
-* Contact: jayhouse@telechips.com
-*/
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 
@@ -96,24 +96,24 @@ static int tcc_vpu_4k_d2_dec_l(vpu_accesspoint_t *vpu_ap, int Op, codec_handle_t
 #define W5_RET_DONE_INSTANCE_INFO	(0x01FC)
 
 typedef enum {
-    INT_WAVE5_INIT_VPU          = 0,
-    INT_WAVE5_WAKEUP_VPU        = 1,
-    INT_WAVE5_SLEEP_VPU         = 2,
-    INT_WAVE5_CREATE_INSTANCE   = 3,
-    INT_WAVE5_FLUSH_INSTANCE    = 4,
-    INT_WAVE5_DESTORY_INSTANCE  = 5,
-    INT_WAVE5_INIT_SEQ          = 6,
-    INT_WAVE5_SET_FRAMEBUF      = 7,
-    INT_WAVE5_DEC_PIC           = 8,
-    INT_WAVE5_ENC_PIC           = 8,
-    INT_WAVE5_ENC_SET_PARAM     = 9,
+	INT_WAVE5_INIT_VPU          = 0,
+	INT_WAVE5_WAKEUP_VPU        = 1,
+	INT_WAVE5_SLEEP_VPU         = 2,
+	INT_WAVE5_CREATE_INSTANCE   = 3,
+	INT_WAVE5_FLUSH_INSTANCE    = 4,
+	INT_WAVE5_DESTORY_INSTANCE  = 5,
+	INT_WAVE5_INIT_SEQ          = 6,
+	INT_WAVE5_SET_FRAMEBUF      = 7,
+	INT_WAVE5_DEC_PIC           = 8,
+	INT_WAVE5_ENC_PIC           = 8,
+	INT_WAVE5_ENC_SET_PARAM     = 9,
 #ifdef SUPPORT_SOURCE_RELEASE_INTERRUPT
-    INT_WAVE5_ENC_SRC_RELEASE   = 10,
+	INT_WAVE5_ENC_SRC_RELEASE   = 10,
 #endif
-    INT_WAVE5_ENC_LOW_LATENCY   = 13,
-    INT_WAVE5_DEC_QUERY         = 14,
-    INT_WAVE5_BSBUF_EMPTY       = 15,
-    INT_WAVE5_BSBUF_FULL        = 15,
+	INT_WAVE5_ENC_LOW_LATENCY   = 13,
+	INT_WAVE5_DEC_QUERY         = 14,
+	INT_WAVE5_BSBUF_EMPTY       = 15,
+	INT_WAVE5_BSBUF_FULL        = 15,
 } Wave5InterruptBit;
 
 static int vmgr_4k_d2_internal_handler(unsigned int id, unsigned int mask, unsigned int *flag)
@@ -229,20 +229,18 @@ static void wave5_inform(int id, void *v)
 
 #else //#if defined(ENABLE_CQ2)
 
-static unsigned int oper_inst_reason_met(vpu_mgr_t *mgr_ctx, unsigned int reason, unsigned int vint_reason)
+static unsigned int oper_inst_reason_met(vpu_mgr_t *mgr_ctx, unsigned int reason)
 {
 	unsigned int oper_inst = 0;
 	oper_inst = atomic_read(&mgr_ctx->oper_intr);
-	oper_inst |= vint_reason;
 
 	return (oper_inst & reason);
 }
 
 static int vmgr_4k_d2_internal_handler(unsigned int reason)
 {
-	int ret;
+	long ret;
 	int ret_code = RETCODE_INTR_DETECTION_NOT_ENABLED;
-	unsigned int vint_reason = 0;
 	int oper_inst = 0;
 	int cnt = 0;
 	unsigned long jtimeout;
@@ -262,10 +260,8 @@ static int vmgr_4k_d2_internal_handler(unsigned int reason)
 			ret_code = RETCODE_SUCCESS;
 		} else {
 			for (cnt = 0; cnt < timeout; cnt += 5) {
-				ret = wait_event_interruptible_timeout(mgr_ctx->oper_wq, oper_inst_reason_met(mgr_ctx, reason, vint_reason), (long)jtimeout);
-				if (ret == 0 /*TIMEOUT*/) {
-					vint_reason = vetc_reg_read(mgr_ctx->base_addr, 0x004C/*W5_VPU_VINT_REASON */);
-				} else if (ret >= 0) {
+				ret = wait_event_interruptible_timeout(mgr_ctx->oper_wq, oper_inst_reason_met(mgr_ctx, reason), (long)jtimeout);
+				if (ret >= 0) {
 					oper_inst = atomic_read(&mgr_ctx->oper_intr);
 				} else {
 					//-ERESTARTSYS(Interrupted by a signal)
@@ -900,7 +896,281 @@ static void vpu_4k_d2_dump_status(vpu_mgr_t *mgr_ctx)
 }
 #endif
 
-static void vmgr_4kd2_set_compressed_data(vdec_v3_mapconv_info_t *vdec_mapconv, vpu_4K_D2_dec_MapConv_info_t *vpu_mapconv)
+static void convert_user_data_to_metadata(const vpu_4K_D2_dec_UserData_info_t *src, vpu_metadata_info_t *dst)
+{
+	int i, j, k;
+
+	// SEI pic timing
+	dst->sei_pic_timing.status = src->m_SeiPicTiming.status;
+	dst->sei_pic_timing.pic_struct = src->m_SeiPicTiming.pic_struct;
+	dst->sei_pic_timing.source_scan_type = src->m_SeiPicTiming.source_scan_type;
+	dst->sei_pic_timing.duplicate_flag = src->m_SeiPicTiming.duplicate_flag;
+
+	// VUI
+	dst->vui_param.aspect_ratio_info_present_flag = src->m_VuiParam.aspect_ratio_info_present_flag;
+	dst->vui_param.aspect_ratio_idc = src->m_VuiParam.aspect_ratio_idc;
+	dst->vui_param.overscan_info_present_flag = src->m_VuiParam.overscan_info_present_flag;
+	dst->vui_param.overscan_appropriate_flag = src->m_VuiParam.overscan_appropriate_flag;
+	dst->vui_param.video_signal_type_present_flag = src->m_VuiParam.video_signal_type_present_flag;
+	dst->vui_param.video_format = src->m_VuiParam.video_format;
+	dst->vui_param.video_full_range_flag = src->m_VuiParam.video_full_range_flag;
+	dst->vui_param.colour_description_present_flag = src->m_VuiParam.colour_description_present_flag;
+	dst->vui_param.sar_width = src->m_VuiParam.sar_width;
+	dst->vui_param.sar_height = src->m_VuiParam.sar_height;
+	dst->vui_param.colour_primaries = src->m_VuiParam.colour_primaries;
+	dst->vui_param.transfer_characteristics = src->m_VuiParam.transfer_characteristics;
+	dst->vui_param.matrix_coefficients = src->m_VuiParam.matrix_coefficients;
+	dst->vui_param.chroma_loc_info_present_flag = src->m_VuiParam.chroma_loc_info_present_flag;
+	dst->vui_param.chroma_sample_loc_type_top_field = src->m_VuiParam.chroma_sample_loc_type_top_field;
+	dst->vui_param.chroma_sample_loc_type_bottom_field = src->m_VuiParam.chroma_sample_loc_type_bottom_field;
+	dst->vui_param.neutral_chroma_indication_flag = src->m_VuiParam.neutral_chroma_indication_flag;
+	dst->vui_param.field_seq_flag = src->m_VuiParam.field_seq_flag;
+	dst->vui_param.frame_field_info_present_flag = src->m_VuiParam.frame_field_info_present_flag;
+	dst->vui_param.default_display_window_flag = src->m_VuiParam.default_display_window_flag;
+	dst->vui_param.vui_timing_info_present_flag = src->m_VuiParam.vui_timing_info_present_flag;
+	dst->vui_param.vui_poc_proportional_to_timing_flag = src->m_VuiParam.vui_poc_proportional_to_timing_flag;
+	dst->vui_param.vui_num_units_in_tick = src->m_VuiParam.vui_num_units_in_tick;
+	dst->vui_param.vui_time_scale = src->m_VuiParam.vui_time_scale;
+	dst->vui_param.vui_hrd_parameters_present_flag = src->m_VuiParam.vui_hrd_parameters_present_flag;
+	dst->vui_param.bitstream_restriction_flag = src->m_VuiParam.bitstream_restriction_flag;
+	dst->vui_param.tiles_fixed_structure_flag = src->m_VuiParam.tiles_fixed_structure_flag;
+	dst->vui_param.motion_vectors_over_pic_boundaries_flag = src->m_VuiParam.motion_vectors_over_pic_boundaries_flag;
+	dst->vui_param.restricted_ref_pic_lists_flag = src->m_VuiParam.restricted_ref_pic_lists_flag;
+	dst->vui_param.min_spatial_segmentation_idc = src->m_VuiParam.min_spatial_segmentation_idc;
+	dst->vui_param.max_bytes_per_pic_denom = src->m_VuiParam.max_bytes_per_pic_denom;
+	dst->vui_param.max_bits_per_mincu_denom = src->m_VuiParam.max_bits_per_mincu_denom;
+	dst->vui_param.vui_num_ticks_poc_diff_one_minus1 = src->m_VuiParam.vui_num_ticks_poc_diff_one_minus1;
+	dst->vui_param.log2_max_mv_length_horizontal = src->m_VuiParam.log2_max_mv_length_horizontal;
+	dst->vui_param.log2_max_mv_length_vertical = src->m_VuiParam.log2_max_mv_length_vertical;
+	dst->vui_param.def_disp_win.sLeft = src->m_VuiParam.def_disp_win.sLeft;
+	dst->vui_param.def_disp_win.sRight = src->m_VuiParam.def_disp_win.sRight;
+	dst->vui_param.def_disp_win.sTop = src->m_VuiParam.def_disp_win.sTop;
+	dst->vui_param.def_disp_win.sBottom = src->m_VuiParam.def_disp_win.sBottom;
+
+	// hrd_param
+	dst->vui_param.hrd_param.nal_hrd_param_present_flag = src->m_VuiParam.hrd_param.nal_hrd_param_present_flag;
+	dst->vui_param.hrd_param.vcl_hrd_param_present_flag = src->m_VuiParam.hrd_param.vcl_hrd_param_present_flag;
+	dst->vui_param.hrd_param.sub_pic_hrd_params_present_flag = src->m_VuiParam.hrd_param.sub_pic_hrd_params_present_flag;
+	dst->vui_param.hrd_param.tick_divisor_minus2 = src->m_VuiParam.hrd_param.tick_divisor_minus2;
+	dst->vui_param.hrd_param.du_cpb_removal_delay_inc_length_minus1 = src->m_VuiParam.hrd_param.du_cpb_removal_delay_inc_length_minus1;
+	dst->vui_param.hrd_param.sub_pic_cpb_params_in_pic_timing_sei_flag = src->m_VuiParam.hrd_param.sub_pic_cpb_params_in_pic_timing_sei_flag;
+	dst->vui_param.hrd_param.dpb_output_delay_du_length_minus1 = src->m_VuiParam.hrd_param.dpb_output_delay_du_length_minus1;
+	dst->vui_param.hrd_param.bit_rate_scale = src->m_VuiParam.hrd_param.bit_rate_scale;
+	dst->vui_param.hrd_param.cpb_size_scale = src->m_VuiParam.hrd_param.cpb_size_scale;
+	dst->vui_param.hrd_param.initial_cpb_removal_delay_length_minus1 = src->m_VuiParam.hrd_param.initial_cpb_removal_delay_length_minus1;
+	dst->vui_param.hrd_param.cpb_removal_delay_length_minus1 = src->m_VuiParam.hrd_param.cpb_removal_delay_length_minus1;
+	dst->vui_param.hrd_param.dpb_output_delay_length_minus1 = src->m_VuiParam.hrd_param.dpb_output_delay_length_minus1;
+	for (i = 0; i < HEVC_MAX_NUM_SUB_LAYER; ++i) {
+		dst->vui_param.hrd_param.fixed_pic_rate_gen_flag[i] = src->m_VuiParam.hrd_param.fixed_pic_rate_gen_flag[i];
+		dst->vui_param.hrd_param.fixed_pic_rate_within_cvs_flag[i] = src->m_VuiParam.hrd_param.fixed_pic_rate_within_cvs_flag[i];
+		dst->vui_param.hrd_param.low_delay_hrd_flag[i] = src->m_VuiParam.hrd_param.low_delay_hrd_flag[i];
+		dst->vui_param.hrd_param.cpb_cnt_minus1[i] = src->m_VuiParam.hrd_param.cpb_cnt_minus1[i];
+		dst->vui_param.hrd_param.elemental_duration_in_tc_minus1[i] = src->m_VuiParam.hrd_param.elemental_duration_in_tc_minus1[i];
+		for (j = 0; j < HEVC_MAX_CPB_CNT; ++j) {
+			dst->vui_param.hrd_param.nal_bit_rate_value_minus1[i][j] = src->m_VuiParam.hrd_param.nal_bit_rate_value_minus1[i][j];
+			dst->vui_param.hrd_param.nal_cpb_size_value_minus1[i][j] = src->m_VuiParam.hrd_param.nal_cpb_size_value_minus1[i][j];
+			dst->vui_param.hrd_param.nal_cbr_flag[i][j] = src->m_VuiParam.hrd_param.nal_cbr_flag[i][j];
+			dst->vui_param.hrd_param.vcl_bit_rate_value_minus1[i][j] = src->m_VuiParam.hrd_param.vcl_bit_rate_value_minus1[i][j];
+			dst->vui_param.hrd_param.vcl_cpb_size_value_minus1[i][j] = src->m_VuiParam.hrd_param.vcl_cpb_size_value_minus1[i][j];
+			dst->vui_param.hrd_param.vcl_cbr_flag[i][j] = src->m_VuiParam.hrd_param.vcl_cbr_flag[i][j];
+		}
+		dst->vui_param.hrd_param.nal_cpb_size_du_value_minus1[i] = src->m_VuiParam.hrd_param.nal_cpb_size_du_value_minus1[i];
+		dst->vui_param.hrd_param.nal_bit_rate_du_value_minus1[i] = src->m_VuiParam.hrd_param.nal_bit_rate_du_value_minus1[i];
+		dst->vui_param.hrd_param.vcl_cpb_size_du_value_minus1[i] = src->m_VuiParam.hrd_param.vcl_cpb_size_du_value_minus1[i];
+		dst->vui_param.hrd_param.vcl_bit_rate_du_value_minus1[i] = src->m_VuiParam.hrd_param.vcl_bit_rate_du_value_minus1[i];
+	}
+
+	for (i = 0; i < 17; ++i) {
+		dst->vui_param.hrd_param.m_Reserved[i] = src->m_VuiParam.hrd_param.m_Reserved[i];
+	}
+
+	for (i = 0; i < 19; ++i) {
+		dst->vui_param.m_Reserved[i] = src->m_VuiParam.m_Reserved[i];
+	}
+
+	// Mastering display color volume
+	for (i = 0; i < 3; ++i) {
+		dst->mastering_display_color_volume.display_primaries_x[i] = src->m_MasteringDisplayColorVolume.display_primaries_x[i];
+		dst->mastering_display_color_volume.display_primaries_y[i] = src->m_MasteringDisplayColorVolume.display_primaries_y[i];
+	}
+
+	dst->mastering_display_color_volume.white_point_x = src->m_MasteringDisplayColorVolume.white_point_x;
+	dst->mastering_display_color_volume.white_point_y = src->m_MasteringDisplayColorVolume.white_point_y;
+	dst->mastering_display_color_volume.max_display_mastering_luminance = src->m_MasteringDisplayColorVolume.max_display_mastering_luminance;
+	dst->mastering_display_color_volume.min_display_mastering_luminance = src->m_MasteringDisplayColorVolume.min_display_mastering_luminance;
+	for (i = 0; i < 22; ++i) {
+		dst->mastering_display_color_volume.m_Reserved[i] = src->m_MasteringDisplayColorVolume.m_Reserved[i];
+	}
+
+	// Content light level info
+	dst->m_ContentLightLevelInfo.max_content_light_level = src->m_ContentLightLevelInfo.max_content_light_level;
+	dst->m_ContentLightLevelInfo.max_pic_average_light_level = src->m_ContentLightLevelInfo.max_pic_average_light_level;
+
+	// Chroma resampling filter hint
+	dst->chroma_resampling_filter_hint.ver_chroma_filter_idc = src->m_ChromaResamplingFilterHint.ver_chroma_filter_idc;
+	dst->chroma_resampling_filter_hint.hor_chroma_filter_idc = src->m_ChromaResamplingFilterHint.hor_chroma_filter_idc;
+	dst->chroma_resampling_filter_hint.ver_filtering_field_processing_flag = src->m_ChromaResamplingFilterHint.ver_filtering_field_processing_flag;
+	dst->chroma_resampling_filter_hint.target_format_idc = src->m_ChromaResamplingFilterHint.target_format_idc;
+	dst->chroma_resampling_filter_hint.num_vertical_filters = src->m_ChromaResamplingFilterHint.num_vertical_filters;
+	dst->chroma_resampling_filter_hint.num_horizontal_filters = src->m_ChromaResamplingFilterHint.num_horizontal_filters;
+	for (i = 0; i < HEVC_MAX_NUM_VERTICAL_FILTERS; ++i) {
+		dst->chroma_resampling_filter_hint.ver_tap_length_minus1[i] = src->m_ChromaResamplingFilterHint.ver_tap_length_minus1[i];
+	}
+
+	for (i = 0; i < HEVC_MAX_NUM_HORIZONTAL_FILTERS; ++i) {
+		dst->chroma_resampling_filter_hint.hor_tap_length_minus1[i] = src->m_ChromaResamplingFilterHint.hor_tap_length_minus1[i];
+	}
+
+	for (i = 0; i < HEVC_MAX_NUM_VERTICAL_FILTERS; ++i) {
+		for (j = 0; j < HEVC_MAX_TAP_LENGTH; ++j) {
+			dst->chroma_resampling_filter_hint.ver_filter_coeff[i][j] = src->m_ChromaResamplingFilterHint.ver_filter_coeff[i][j];
+		}
+	}
+
+	for (i = 0; i < HEVC_MAX_NUM_HORIZONTAL_FILTERS; ++i) {
+		for (j = 0; j < HEVC_MAX_TAP_LENGTH; ++j) {
+			dst->chroma_resampling_filter_hint.hor_filter_coeff[i][j] = src->m_ChromaResamplingFilterHint.hor_filter_coeff[i][j];
+		}
+	}
+
+	for (i = 0; i < 24; ++i) {
+		dst->chroma_resampling_filter_hint.m_Reserved[i] = src->m_ChromaResamplingFilterHint.m_Reserved[i];
+	}
+
+	// Knee function info
+	dst->knee_function_info.knee_function_id = src->m_KneeFunctionInfo.knee_function_id;
+	dst->knee_function_info.knee_function_cancel_flag = src->m_KneeFunctionInfo.knee_function_cancel_flag;
+	dst->knee_function_info.knee_function_persistence_flag = src->m_KneeFunctionInfo.knee_function_persistence_flag;
+	for (i = 0; i < 2; ++i) {
+		dst->knee_function_info.m_Reserved[i] = src->m_KneeFunctionInfo.m_Reserved[i];
+	}
+
+	dst->knee_function_info.input_disp_luminance = src->m_KneeFunctionInfo.input_disp_luminance;
+	dst->knee_function_info.input_d_range = src->m_KneeFunctionInfo.input_d_range;
+	dst->knee_function_info.output_d_range = src->m_KneeFunctionInfo.output_d_range;
+	dst->knee_function_info.output_disp_luminance = src->m_KneeFunctionInfo.output_disp_luminance;
+	dst->knee_function_info.num_knee_points_minus1 = src->m_KneeFunctionInfo.num_knee_points_minus1;
+	for (i = 0; i < HEVC_MAX_NUM_KNEE_POINT; ++i) {
+		dst->knee_function_info.input_knee_point[i] = src->m_KneeFunctionInfo.input_knee_point[i];
+		dst->knee_function_info.output_knee_point[i] = src->m_KneeFunctionInfo.output_knee_point[i];
+	}
+
+	// Tone mapping info
+	dst->tone_mapping_info.tone_map_id = src->m_ToneMappingInfo.tone_map_id;
+	dst->tone_mapping_info.tone_map_cancel_flag = src->m_ToneMappingInfo.tone_map_cancel_flag;
+	dst->tone_mapping_info.tone_map_persistence_flag = src->m_ToneMappingInfo.tone_map_persistence_flag;
+	dst->tone_mapping_info.coded_data_bit_depth = src->m_ToneMappingInfo.coded_data_bit_depth;
+	dst->tone_mapping_info.target_bit_depth = src->m_ToneMappingInfo.target_bit_depth;
+	dst->tone_mapping_info.tone_map_model_id = src->m_ToneMappingInfo.tone_map_model_id;
+	dst->tone_mapping_info.min_value = src->m_ToneMappingInfo.min_value;
+	dst->tone_mapping_info.max_value = src->m_ToneMappingInfo.max_value;
+	dst->tone_mapping_info.sigmoid_midpoint = src->m_ToneMappingInfo.sigmoid_midpoint;
+	dst->tone_mapping_info.sigmoid_width = src->m_ToneMappingInfo.sigmoid_width;
+	for (i = 0; i < HEVC_MAX_NUM_TONE_VALUE; ++i) {
+		dst->tone_mapping_info.start_of_coded_interval[i] = src->m_ToneMappingInfo.start_of_coded_interval[i];
+		dst->tone_mapping_info.coded_pivot_value[i] = src->m_ToneMappingInfo.coded_pivot_value[i];
+		dst->tone_mapping_info.target_pivot_value[i] = src->m_ToneMappingInfo.target_pivot_value[i];
+	}
+
+	dst->tone_mapping_info.num_pivots = src->m_ToneMappingInfo.num_pivots;
+	dst->tone_mapping_info.camera_iso_speed_idc = src->m_ToneMappingInfo.camera_iso_speed_idc;
+	dst->tone_mapping_info.camera_iso_speed_value = src->m_ToneMappingInfo.camera_iso_speed_value;
+	dst->tone_mapping_info.exposure_index_idc = src->m_ToneMappingInfo.exposure_index_idc;
+	dst->tone_mapping_info.exposure_index_value = src->m_ToneMappingInfo.exposure_index_value;
+	dst->tone_mapping_info.exposure_compensation_value_sign_flag = src->m_ToneMappingInfo.exposure_compensation_value_sign_flag;
+	dst->tone_mapping_info.exposure_compensation_value_numerator = src->m_ToneMappingInfo.exposure_compensation_value_numerator;
+	dst->tone_mapping_info.exposure_compensation_value_denom_idc = src->m_ToneMappingInfo.exposure_compensation_value_denom_idc;
+	dst->tone_mapping_info.ref_screen_luminance_white = src->m_ToneMappingInfo.ref_screen_luminance_white;
+	dst->tone_mapping_info.extended_range_white_level = src->m_ToneMappingInfo.extended_range_white_level;
+	dst->tone_mapping_info.nominal_black_level_code_value = src->m_ToneMappingInfo.nominal_black_level_code_value;
+	dst->tone_mapping_info.nominal_white_level_code_value = src->m_ToneMappingInfo.nominal_white_level_code_value;
+	dst->tone_mapping_info.extended_white_level_code_value = src->m_ToneMappingInfo.extended_white_level_code_value;
+
+	// Colour remapping info
+	dst->colour_remapping_info.colour_remap_id = src->m_ColourRemappingInfo.colour_remap_id;
+	dst->colour_remapping_info.colour_remap_cancel_flag = src->m_ColourRemappingInfo.colour_remap_cancel_flag;
+	dst->colour_remapping_info.colour_remap_persistence_flag = src->m_ColourRemappingInfo.colour_remap_persistence_flag;
+	dst->colour_remapping_info.colour_remap_video_signal_info_present_flag = src->m_ColourRemappingInfo.colour_remap_video_signal_info_present_flag;
+	dst->colour_remapping_info.colour_remap_full_range_flag = src->m_ColourRemappingInfo.colour_remap_full_range_flag;
+	dst->colour_remapping_info.colour_remap_primaries = src->m_ColourRemappingInfo.colour_remap_primaries;
+	dst->colour_remapping_info.colour_remap_transfer_function = src->m_ColourRemappingInfo.colour_remap_transfer_function;
+	dst->colour_remapping_info.colour_remap_matrix_coefficients = src->m_ColourRemappingInfo.colour_remap_matrix_coefficients;
+	dst->colour_remapping_info.colour_remap_input_bit_depth = src->m_ColourRemappingInfo.colour_remap_input_bit_depth;
+	dst->colour_remapping_info.colour_remap_bit_depth = src->m_ColourRemappingInfo.colour_remap_bit_depth;
+	for (i = 0; i < HEVC_MAX_LUT_NUM_VAL; ++i) {
+		dst->colour_remapping_info.pre_lut_num_val_minus1[i] = src->m_ColourRemappingInfo.pre_lut_num_val_minus1[i];
+		dst->colour_remapping_info.post_lut_num_val_minus1[i] = src->m_ColourRemappingInfo.post_lut_num_val_minus1[i];
+		for (j = 0; j < HEVC_MAX_LUT_NUM_VAL_MINUS1; ++j) {
+			dst->colour_remapping_info.pre_lut_coded_value[i][j] = src->m_ColourRemappingInfo.pre_lut_coded_value[i][j];
+			dst->colour_remapping_info.pre_lut_target_value[i][j] = src->m_ColourRemappingInfo.pre_lut_target_value[i][j];
+			dst->colour_remapping_info.post_lut_coded_value[i][j] = src->m_ColourRemappingInfo.post_lut_coded_value[i][j];
+			dst->colour_remapping_info.post_lut_target_value[i][j] = src->m_ColourRemappingInfo.post_lut_target_value[i][j];
+		}
+	}
+
+	dst->colour_remapping_info.colour_remap_matrix_present_flag = src->m_ColourRemappingInfo.colour_remap_matrix_present_flag;
+	dst->colour_remapping_info.log2_matrix_denom = src->m_ColourRemappingInfo.log2_matrix_denom;
+	for (i = 0; i < HEVC_MAX_COLOUR_REMAP_COEFFS; ++i) {
+		for (j = 0; j < HEVC_MAX_COLOUR_REMAP_COEFFS; ++j) {
+			dst->colour_remapping_info.colour_remap_coeffs[i][j] = src->m_ColourRemappingInfo.colour_remap_coeffs[i][j];
+		}
+	}
+
+	// Film grain characteristics
+	dst->film_grain_char_info.film_grain_characteristics_cancel_flag = src->m_FilmGrainCharInfo.film_grain_characteristics_cancel_flag;
+	dst->film_grain_char_info.film_grain_model_id = src->m_FilmGrainCharInfo.film_grain_model_id;
+	dst->film_grain_char_info.separate_colour_description_present_flag = src->m_FilmGrainCharInfo.separate_colour_description_present_flag;
+	dst->film_grain_char_info.film_grain_bit_depth_luma_minus8 = src->m_FilmGrainCharInfo.film_grain_bit_depth_luma_minus8;
+	dst->film_grain_char_info.film_grain_bit_depth_chroma_minus8 = src->m_FilmGrainCharInfo.film_grain_bit_depth_chroma_minus8;
+	dst->film_grain_char_info.film_grain_full_range_flag = src->m_FilmGrainCharInfo.film_grain_full_range_flag;
+	dst->film_grain_char_info.film_grain_colour_primaries = src->m_FilmGrainCharInfo.film_grain_colour_primaries;
+	dst->film_grain_char_info.film_grain_transfer_characteristics = src->m_FilmGrainCharInfo.film_grain_transfer_characteristics;
+	dst->film_grain_char_info.film_grain_matrix_coeffs = src->m_FilmGrainCharInfo.film_grain_matrix_coeffs;
+	dst->film_grain_char_info.blending_mode_id = src->m_FilmGrainCharInfo.blending_mode_id;
+	dst->film_grain_char_info.log2_scale_factor = src->m_FilmGrainCharInfo.log2_scale_factor;
+	for (i = 0; i < HEVC_MAX_NUM_FILM_GRAIN_COMPONENT; ++i) {
+		dst->film_grain_char_info.comp_model_present_flag[i] = src->m_FilmGrainCharInfo.comp_model_present_flag[i];
+		dst->film_grain_char_info.num_intensity_intervals_minus1[i] = src->m_FilmGrainCharInfo.num_intensity_intervals_minus1[i];
+		dst->film_grain_char_info.num_model_values_minus1[i] = src->m_FilmGrainCharInfo.num_model_values_minus1[i];
+		for (j = 0; j < HEVC_MAX_NUM_INTENSITY_INTERVALS; ++j) {
+			dst->film_grain_char_info.intensity_interval_lower_bound[i][j] = src->m_FilmGrainCharInfo.intensity_interval_lower_bound[i][j];
+			dst->film_grain_char_info.intensity_interval_upper_bound[i][j] = src->m_FilmGrainCharInfo.intensity_interval_upper_bound[i][j];
+		}
+
+		for (j = 0; j < HEVC_MAX_NUM_MODEL_VALUES; ++j) {
+			for (k = 0; k < HEVC_MAX_NUM_INTENSITY_INTERVALS; ++k) {
+				dst->film_grain_char_info.comp_model_value[i][k][j] = src->m_FilmGrainCharInfo.comp_model_value[i][k][j];
+			}
+		}
+	}
+
+	dst->film_grain_char_info.film_grain_characteristics_persistence_flag = src->m_FilmGrainCharInfo.film_grain_characteristics_persistence_flag;
+
+	// Alternative transfer characteristics
+	dst->alternative_transfer_characteristics_info.preferred_transfer_characteristics = src->m_AlternativeTransferCharacteristicsInfo.preferred_transfer_characteristics;
+
+	// Reserved
+	for (i = 0; i < 22; ++i) {
+		dst->m_Reserved[i] = src->m_Reserved[i];
+	}
+
+	if (src->m_VuiParam.video_signal_type_present_flag == 1) {
+		detail_4kd2("[VUI] present_flag:%u, format:%u, full_range:%u",
+			(unsigned int)src->m_VuiParam.video_signal_type_present_flag,
+			(unsigned int)src->m_VuiParam.video_format,
+			(unsigned int)src->m_VuiParam.video_full_range_flag);
+
+		if (src->m_VuiParam.colour_description_present_flag == 1) {
+			detail_4kd2("[VUI] colour_desc_flag:%u, primaries:%u, transfer:%u, matrix:%u",
+				(unsigned int)src->m_VuiParam.colour_description_present_flag,
+				(unsigned int)src->m_VuiParam.colour_primaries,
+				(unsigned int)src->m_VuiParam.transfer_characteristics,
+				(unsigned int)src->m_VuiParam.matrix_coefficients);
+		}
+	}
+}
+
+static void vmgr_4kd2_set_compressed_data(vdec_v3_mapconv_info_t *vdec_mapconv, vpu_4K_D2_dec_MapConv_info_t *vpu_mapconv, unsigned int bitstream_format)
 {
 	vdec_mapconv->compressed_y[VPU_PA] = vpu_mapconv->m_CompressedY[0];
 	vdec_mapconv->compressed_y[VPU_KVA] = vpu_mapconv->m_CompressedY[1];
@@ -924,6 +1194,7 @@ static void vmgr_4kd2_set_compressed_data(vdec_v3_mapconv_info_t *vdec_mapconv, 
 	vdec_mapconv->chroma_bit_depth = vpu_mapconv->m_uiChromaBitDepth;
 
 	vdec_mapconv->frame_endian = vpu_mapconv->m_uiFrameEndian;
+	vdec_mapconv->codec_type = bitstream_format;
 
 	//4kd2 use m_Reserved 0, 3, .. 0 for bitstream format, 3 for bitdepth
 	vetc_memcpy(vdec_mapconv->reserved, vpu_mapconv->m_Reserved, sizeof(vpu_mapconv->m_Reserved), 0);
@@ -935,6 +1206,7 @@ static int vmgr_4kd2_set_output(vpu_drv_info_t *drv_info, vdec_v3_decode_out_t *
 
 	if ((arg_decode_out != NULL) && (dec_output != NULL) && (alloc_info != NULL)) {
 		vdec_v3_mapconv_info_t *mapconv = &arg_decode_out->out_info.disp_map_conv_info;
+		vpu_4kd2_papam_t *ip_param = (vpu_4kd2_papam_t *)drv_info->ip_param;
 
 		arg_decode_out->display_out[VPU_PA][VPU_COMP_Y] = dec_output->m_pDispOut[VPU_PA][0];
 		arg_decode_out->display_out[VPU_PA][VPU_COMP_U] = dec_output->m_pDispOut[VPU_PA][1];
@@ -982,7 +1254,12 @@ static int vmgr_4kd2_set_output(vpu_drv_info_t *drv_info, vdec_v3_decode_out_t *
 		arg_decode_out->out_info.userdata_buf_addr[VPU_KVA] = dec_output->m_DecOutInfo.m_UserDataAddress[VPU_KVA];
 		arg_decode_out->out_info.userdata_buffer_size = alloc_info->userdata_buf.size;
 
-		vmgr_4kd2_set_compressed_data(mapconv, &dec_output->m_DecOutInfo.m_DispMapConvInfo);
+		vmgr_4kd2_set_compressed_data(mapconv, &dec_output->m_DecOutInfo.m_DispMapConvInfo, ip_param->dec_init.m_iBitstreamFormat);
+
+		arg_decode_out->out_info.metadata = dec_output->m_DecOutInfo.m_uiUserData;
+		if (arg_decode_out->out_info.metadata == 1U) {
+			convert_user_data_to_metadata(&dec_output->m_DecOutInfo.m_UserDataInfo, &arg_decode_out->out_info.metadata_info);
+		}
 
 		detail_4kd2("[id:%u] Decode output disp:0x%x(%x), 0x%x(%x), 0x%x(%x), decod:0x%x(%x), 0x%x(%x), 0x%x(%x), PicType:%d, disp_idx:%d, dec_idx%d, disp_stat:%d, dec_stat:%d, w:%d, h:%d, interlace_frame:%d, crop:%d,%d - %d,%d",
 							drv_info->drv_id,
@@ -1011,7 +1288,7 @@ static int vmgr_4kd2_set_output(vpu_drv_info_t *drv_info, vdec_v3_decode_out_t *
 							arg_decode_out->out_info.display_crop.right,
 							arg_decode_out->out_info.display_crop.bottom);
 
-		detail_4kd2("[id:%u] compressed Y:0x%x(0x%x), Cb:0x%x(0x%x), fbc_y:0x%x(0x%x), fbc_c:0x%x(0x%x), t_size:%d, %d, stride:%d, %d, depth:%d, %d, endian:%d",
+		detail_4kd2("[id:%u] compressed Y:0x%x(0x%x), Cb:0x%x(0x%x), fbc_y:0x%x(0x%x), fbc_c:0x%x(0x%x), t_size:%d, %d, stride:%d, %d, depth:%d, %d, endian:%d, codec_type:%d",
 							drv_info->drv_id,
 							mapconv->compressed_y[VPU_PA],
 							mapconv->compressed_y[VPU_KVA],
@@ -1027,7 +1304,22 @@ static int vmgr_4kd2_set_output(vpu_drv_info_t *drv_info, vdec_v3_decode_out_t *
 							mapconv->chroma_stride,
 							mapconv->luma_bit_depth,
 							mapconv->chroma_bit_depth,
-							mapconv->frame_endian);
+							mapconv->frame_endian,
+							mapconv->codec_type);
+
+		if (dec_output->m_DecOutInfo.m_iPicType == 4) {
+			arg_decode_out->out_info.display_status = VPU_DISP_STAT_FAIL;
+			arg_decode_out->out_info.decoded_status = VPU_DEC_STAT_DELAYED;
+			arg_decode_out->out_info.decoded_idx = -2;
+			arg_decode_out->out_info.pic_type = VPU_PICTURE_UNKNOWN;
+
+			detail_4kd2("[id:%u] set delay status, display status:%d, decoded status:%d, index:%d, pic_type:%d",
+						drv_info->drv_id,
+						arg_decode_out->out_info.display_status,
+						arg_decode_out->out_info.decoded_status,
+						arg_decode_out->out_info.decoded_idx,
+						arg_decode_out->out_info.pic_type);
+		}
 	} else {
 		ret = -1;
 	}
@@ -1038,7 +1330,7 @@ static int vmgr_4kd2_set_output(vpu_drv_info_t *drv_info, vdec_v3_decode_out_t *
 //static char vpu_4kd2_api_version[] = VPU_4KD2_API_VERSION;
 static void init_dec_options(vpu_4K_D2_dec_set_options_t *opt)
 {
-    //*opt = (vpu_4K_D2_dec_set_options_t){0};
+	//*opt = (vpu_4K_D2_dec_set_options_t){0};
 	int i;
 	opt->iUseBitstreamOffset = 0;
 	opt->iMeasureDecPerf = 0;
@@ -1216,6 +1508,10 @@ static int vmgr_4kd2_dec_init(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_i
 			pDecInit->m_uiDecOptFlags |= (1U << 2U);
 			dlog_4kd2("[id:%u] set VDEC_NO_BUFFER_DELAY", drv_id);
 		}
+		if ((arg_init_in->dec_opt_flags & VDEC_V3_FRAMEBUFFER_4K_ALIGN) != 0) {
+			pDecInit->m_uiDecOptFlags |= VPU4K_ENABLE_FRAMEBUFFER_4K_ALIGN;
+			dlog_4kd2("[id:%u] set VPU4K_ENABLE_FRAMEBUFFER_4K_ALIGN", drv_id);
+		}
 	}
 
 #if defined(ENABLE_SEQHEADER_BUFFER_CHANGE)
@@ -1226,6 +1522,12 @@ static int vmgr_4kd2_dec_init(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv_i
 #if defined(ENABLE_VPU_FW_LOADING)
 	pDecInit->m_uiDecOptFlags |= (1U << 7U);
 #endif
+
+	// Enable 4K alignment for frame buffer U,V planes when dma-buf id is enabled
+	if (arg_init_in->enable_dma_buf_id == 1U) {
+		pDecInit->m_uiDecOptFlags |= VPU4K_ENABLE_FRAMEBUFFER_4K_ALIGN;
+		dlog_4kd2("[id:%u] set VPU4K_ENABLE_FRAMEBUFFER_4K_ALIGN (dma-buf id enabled)", drv_id);
+	}
 
 	if (each_ip->buffer_mode == VPU_BS_MODE_RINGBUFFER) {
 		pDecInit->m_iFilePlayEnable = 0;
@@ -1329,7 +1631,9 @@ static int vmgr_4kd2_dec_seqheader(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_
 	vpu_accesspoint_t *vpu_ap = mgr_ctx->access_point;
 	vpu_4kd2_papam_t *ip_param = (vpu_4kd2_papam_t *)drv_info->ip_param;
 
+#if defined(ENABLE_SEQHEADER_BUFFER_CHANGE)
 	vpu_4K_D2_dec_input_t *pDecInput = &ip_param->seq_input;
+#endif
 	vpu_4K_D2_dec_initial_info_t *pDecInitialInfo = &ip_param->dec_initialInfo;
 
 	vdec_v3_seqheader_t *arg_seqheader = (vdec_v3_seqheader_t *)cmd_info->args;
@@ -1384,6 +1688,7 @@ static int vmgr_4kd2_dec_seqheader(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_
 		init_info->aspectratio = pDecInitialInfo->m_iAspectRateInfo;
 		init_info->report_error_reason = pDecInitialInfo->m_iReportErrorReason;
 		init_info->bitdepth = pDecInitialInfo->m_iBitDepth;
+		init_info->cq_depth = WAVE5_COMMAND_QUEUE_DEPTH;
 
 		dlog_4kd2("[id:%u] [2] sizeLinearLuma:%d, [3] sizeLinearChroma:%d, [4] sizeCompLuma:%d, [5] sizeCompChroma:%d, [6] mvColSize:%d, [7] fbcYTblSize:%d, [8] fbcCTblSize:%d",
 			drv_id, pDecInitialInfo->m_uiBufSizeLinearLuma, pDecInitialInfo->m_uiBufSizeLinearChroma,
@@ -1391,16 +1696,8 @@ static int vmgr_4kd2_dec_seqheader(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_
 			pDecInitialInfo->m_uiBufSizeMVCol, pDecInitialInfo->m_uiBufSizeFBCYTable, pDecInitialInfo->m_uiBufSizeFBCCTable);
 
 		init_info->metadata = pDecInitialInfo->m_uiUserData;
-		if (sizeof(vpu_metadata_info_t) == sizeof(vpu_4K_D2_dec_UserData_info_t)) {
-			vpu_metadata_info_t *meta = &init_info->metadata_info;
-			vetc_memcpy(meta, &pDecInitialInfo->m_UserDataInfo, sizeof(vpu_metadata_info_t), 0);
-			dlog_4kd2("[id:%u] metadata info, colour_primaries:%u, transfer_characteristics:%u, matrix_coefficients:%u",
-				drv_id,
-				meta->vui_param.colour_primaries,
-				meta->vui_param.transfer_characteristics,
-				meta->vui_param.matrix_coefficients);
-		} else {
-			dlog_4kd2("[id:%u] different size of parameter, target:%lu, src:%lu",  drv_id, sizeof(vpu_metadata_info_t), sizeof(vpu_4K_D2_dec_UserData_info_t));
+		if (init_info->metadata == 1U) {
+			convert_user_data_to_metadata(&pDecInitialInfo->m_UserDataInfo, &init_info->metadata_info);
 		}
 
 		vetc_memcpy(&drv_info->initial_info, init_info, sizeof(vdec_v3_initial_info_t), 0);
@@ -1454,6 +1751,7 @@ static int vmgr_4kd2_dec_user_framebuffer(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_inf
 	long pHandle = drv_info->handle;
 	int ii;
 	int linear_start_idx = -1;
+	int register_buffer_count = 0;
 
 	vpu_accesspoint_t *vpu_ap = mgr_ctx->access_point;
 	vpu_4kd2_papam_t *ip_param = (vpu_4kd2_papam_t *)drv_info->ip_param;
@@ -1462,59 +1760,110 @@ static int vmgr_4kd2_dec_user_framebuffer(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_inf
 	vdec_v3_reg_framebuffer_in_t *input = &arg_register->input;
 	vpu_4K_D2_dec_buffer3_t *pDecBuffer = &ip_param->dec_buffer3;
 	vpu_4K_D2_dec_init_t *pDecInit = &ip_param->dec_init;
+	vpu_4K_D2_dec_initial_info_t *pDecInitialInfo = &ip_param->dec_initialInfo;
+	vpu_pmap_alloc_info_t *alloc_info = &drv_info->pmap_alloc_info;
+
+	int comp_y_size = pDecInitialInfo->m_uiBufSizeCompressedLuma;
+	int comp_c_size = pDecInitialInfo->m_uiBufSizeCompressedChroma;
+	int comp_fbcy_size = pDecInitialInfo->m_uiBufSizeFBCYTable; //table size
+	int comp_fbcc_size = pDecInitialInfo->m_uiBufSizeFBCCTable; //table size
+	int comp_mvcol_size = pDecInitialInfo->m_uiBufSizeMVCol;
+
+	unsigned int aligned_paddr = 0U;
+	unsigned int aligned_vaddr = 0U;
+	unsigned int deltaAligned = 0U;
+	unsigned int sizeFb = 0U;
+
+	if ((comp_y_size < 0) || (comp_c_size < 0) ||
+		(comp_fbcy_size < 0) || (comp_fbcc_size < 0) || (comp_mvcol_size < 0)) {
+		err_4kd2("invalid size of components, comp_y_size:%d, comp_c_size:%d, comp_fbcy_size:%d, comp_fbcc_size:%d, comp_mvcol_size:%d",
+			comp_y_size, comp_c_size, comp_fbcy_size, comp_fbcc_size, comp_mvcol_size);
+		ret = -1;
+	}
 
 	if ((pDecInit->m_uiDecOptFlags & WAVE5_WTL_ENABLE) == WAVE5_WTL_ENABLE) {
-		linear_start_idx = input->frame_buffer_count / 2;
-		detail_4kd2("[id:%u] VPU_DEC_REG_FRAME_BUFFER3, linear start index:%d", drv_id, linear_start_idx);
+		//user input count is only for linear output
+		detail_4kd2("[id:%u] VPU_DEC_REG_FRAME_BUFFER3", drv_id);
+	} else {
+		err_4kd2("User framebuffer is not supported if the output format is compressed.");
+		ret = -1;
 	}
 
-	pDecBuffer->m_iFrameBufferCount = input->frame_buffer_count;
-	for (ii = 0; ii < input->frame_buffer_count; ii++) {
-		/*
-		//[0]linear/compressed luma, [1]linear/compressed chroma cb, [2]linear cr, [3]fbcY, [4]fccC, [5]mvcol
-		*/
-		//compressed output
-		if ((linear_start_idx != -1) && (ii >= linear_start_idx)) {
-			//linear buffer
-			pDecBuffer->m_addrFrameBuffer[PA][ii][0] = input->frameBuffer[ii][VPU_FRAMEBUFFER_Y].framebuffer[VPU_PA];
-			pDecBuffer->m_addrFrameBuffer[VA][ii][0] = input->frameBuffer[ii][VPU_FRAMEBUFFER_Y].framebuffer[VPU_KVA];
+	if (ret == 0) {
+		register_buffer_count = input->frame_buffer_count * 2; //user linear buffer and compressed internal buffer
+		linear_start_idx = input->frame_buffer_count;
+		pDecBuffer->m_iFrameBufferCount = register_buffer_count;
 
-			pDecBuffer->m_addrFrameBuffer[PA][ii][1] = input->frameBuffer[ii][VPU_FRAMEBUFFER_CB].framebuffer[VPU_PA];
-			pDecBuffer->m_addrFrameBuffer[VA][ii][1] = input->frameBuffer[ii][VPU_FRAMEBUFFER_CB].framebuffer[VPU_KVA];
+		aligned_paddr = alloc_info->frame_buf.addr[VPU_PA];
+		aligned_vaddr = alloc_info->frame_buf.addr[VPU_KVA];
+		sizeFb = comp_y_size + comp_c_size * 2;
 
-			pDecBuffer->m_addrFrameBuffer[PA][ii][2] = input->frameBuffer[ii][VPU_FRAMEBUFFER_CR].framebuffer[VPU_PA];
-			pDecBuffer->m_addrFrameBuffer[VA][ii][2] = input->frameBuffer[ii][VPU_FRAMEBUFFER_CR].framebuffer[VPU_KVA];
-			detail_4kd2("[id:%u] linear index: %d, y:0x%x, cb:0x%x, cr:0x%x", drv_id, ii,
-				pDecBuffer->m_addrFrameBuffer[PA][ii][0], pDecBuffer->m_addrFrameBuffer[PA][ii][1], pDecBuffer->m_addrFrameBuffer[PA][ii][2]);
-		} else {
-			//compressed buffer
-			pDecBuffer->m_addrFrameBuffer[PA][ii][0] = input->frameBuffer[ii][VPU_FRAMEBUFFER_COMP_Y].framebuffer[VPU_PA];
-			pDecBuffer->m_addrFrameBuffer[VA][ii][0] = input->frameBuffer[ii][VPU_FRAMEBUFFER_COMP_Y].framebuffer[VPU_KVA];
+		detail_4kd2("size of components, comp_y_size:%d, comp_c_size:%d, comp_fbcy_size:%d, comp_fbcc_size:%d, comp_mvcol_size:%d",
+			comp_y_size, comp_c_size, comp_fbcy_size, comp_fbcc_size, comp_mvcol_size);
 
-			pDecBuffer->m_addrFrameBuffer[PA][ii][1] = input->frameBuffer[ii][VPU_FRAMEBUFFER_COMP_C].framebuffer[VPU_PA];
-			pDecBuffer->m_addrFrameBuffer[VA][ii][1] = input->frameBuffer[ii][VPU_FRAMEBUFFER_COMP_C].framebuffer[VPU_KVA];
+		detail_4kd2("[id:%u] register_buffer_count:%d, linear_start_idx:%d", drv_id, register_buffer_count, linear_start_idx);
 
-			pDecBuffer->m_addrFrameBuffer[PA][ii][2] = 0;
-			pDecBuffer->m_addrFrameBuffer[VA][ii][2] = 0;
+		for (ii = 0; ii < register_buffer_count; ii++) {
+			//compressed output
+			if ((ii < linear_start_idx)) {
+				deltaAligned = 0U;
 
-			pDecBuffer->m_addrFrameBuffer[PA][ii][3] = input->frameBuffer[ii][VPU_FRAMEBUFFER_FBCY].framebuffer[VPU_PA];
-			pDecBuffer->m_addrFrameBuffer[VA][ii][3] = input->frameBuffer[ii][VPU_FRAMEBUFFER_FBCY].framebuffer[VPU_KVA];
+				pDecBuffer->m_addrFrameBuffer[PA][ii][0] = ALIGNED_BUFF(aligned_paddr, 4096U);
+				deltaAligned = pDecBuffer->m_addrFrameBuffer[PA][ii][0] - aligned_paddr;
+				pDecBuffer->m_addrFrameBuffer[VA][ii][0] = aligned_vaddr + deltaAligned;
 
-			pDecBuffer->m_addrFrameBuffer[PA][ii][4] = input->frameBuffer[ii][VPU_FRAMEBUFFER_FBCC].framebuffer[VPU_PA];
-			pDecBuffer->m_addrFrameBuffer[VA][ii][4] = input->frameBuffer[ii][VPU_FRAMEBUFFER_FBCC].framebuffer[VPU_KVA];
+				//Compressed output only supports CRCB interleave format
+				pDecBuffer->m_addrFrameBuffer[PA][ii][1] = pDecBuffer->m_addrFrameBuffer[PA][ii][0] + comp_y_size;
+				pDecBuffer->m_addrFrameBuffer[VA][ii][1] = pDecBuffer->m_addrFrameBuffer[VA][ii][0] + comp_y_size;
 
-			pDecBuffer->m_addrFrameBuffer[PA][ii][5] = input->frameBuffer[ii][VPU_FRAMEBUFFER_MVCOL].framebuffer[VPU_PA];
-			pDecBuffer->m_addrFrameBuffer[VA][ii][5] = input->frameBuffer[ii][VPU_FRAMEBUFFER_MVCOL].framebuffer[VPU_KVA];
+				pDecBuffer->m_addrFrameBuffer[PA][ii][2] = 0;
+				pDecBuffer->m_addrFrameBuffer[VA][ii][2] = 0;
 
-			detail_4kd2("[id:%u] compressed index: %d, comp y:0x%x, c:0x%x, fbcy:0x%x, fbcc:0x%x, mvcol:0x%x", drv_id, ii,
-				 pDecBuffer->m_addrFrameBuffer[PA][ii][0], pDecBuffer->m_addrFrameBuffer[PA][ii][1],
-				 pDecBuffer->m_addrFrameBuffer[PA][ii][3], pDecBuffer->m_addrFrameBuffer[PA][ii][4], pDecBuffer->m_addrFrameBuffer[PA][ii][5]);
+				aligned_paddr += (sizeFb + deltaAligned);
+				aligned_vaddr += (sizeFb + deltaAligned);
+
+				pDecBuffer->m_addrFrameBuffer[PA][ii][3] = aligned_paddr;
+				pDecBuffer->m_addrFrameBuffer[VA][ii][3] = aligned_vaddr;
+
+				pDecBuffer->m_addrFrameBuffer[PA][ii][4] = pDecBuffer->m_addrFrameBuffer[PA][ii][3] + comp_fbcy_size;
+				pDecBuffer->m_addrFrameBuffer[VA][ii][4] = pDecBuffer->m_addrFrameBuffer[VA][ii][3] + comp_fbcy_size;
+
+				pDecBuffer->m_addrFrameBuffer[PA][ii][5] = pDecBuffer->m_addrFrameBuffer[PA][ii][4] + comp_fbcc_size;
+				pDecBuffer->m_addrFrameBuffer[VA][ii][5] = pDecBuffer->m_addrFrameBuffer[VA][ii][4] + comp_fbcc_size;
+
+				aligned_paddr += (comp_fbcy_size + comp_fbcc_size + comp_mvcol_size);
+				aligned_vaddr += (comp_fbcy_size + comp_fbcc_size + comp_mvcol_size);
+
+				detail_4kd2("[id:%u] compressed index: %d, comp y:0x%x, c:0x%x, fbcy:0x%x, fbcc:0x%x, mvcol:0x%x, next:0x%x", drv_id, ii,
+					 pDecBuffer->m_addrFrameBuffer[PA][ii][0], pDecBuffer->m_addrFrameBuffer[PA][ii][1],
+					 pDecBuffer->m_addrFrameBuffer[PA][ii][3], pDecBuffer->m_addrFrameBuffer[PA][ii][4], pDecBuffer->m_addrFrameBuffer[PA][ii][5],
+					 aligned_paddr);
+
+			} else {
+				//linear output
+				int linear_idx = ii - linear_start_idx;
+
+				pDecBuffer->m_addrFrameBuffer[PA][ii][0] = input->frameBuffer[linear_idx][VPU_FRAMEBUFFER_Y].framebuffer[VPU_PA];
+				pDecBuffer->m_addrFrameBuffer[VA][ii][0] = (codec_addr_t)0;
+
+				pDecBuffer->m_addrFrameBuffer[PA][ii][1] = input->frameBuffer[linear_idx][VPU_FRAMEBUFFER_CB].framebuffer[VPU_PA];
+				pDecBuffer->m_addrFrameBuffer[VA][ii][1] = (codec_addr_t)0;
+
+				pDecBuffer->m_addrFrameBuffer[PA][ii][2] = input->frameBuffer[linear_idx][VPU_FRAMEBUFFER_CR].framebuffer[VPU_PA];
+				pDecBuffer->m_addrFrameBuffer[VA][ii][2] = (codec_addr_t)0;
+
+				detail_4kd2("[id:%u] linear index: %d, y:0x%x/0x%x, cb:0x%x/0x%x, cr:0x%x/0x%x", drv_id, ii,
+					pDecBuffer->m_addrFrameBuffer[PA][ii][0], pDecBuffer->m_addrFrameBuffer[VA][ii][0],
+					pDecBuffer->m_addrFrameBuffer[PA][ii][1], pDecBuffer->m_addrFrameBuffer[VA][ii][1],
+					pDecBuffer->m_addrFrameBuffer[PA][ii][2], pDecBuffer->m_addrFrameBuffer[VA][ii][2]);
+
+			}
 		}
-	}
 
-	detail_4kd2("[id:%u] VPU_DEC_REG_FRAME_BUFFER3 in, frame_buffer_count:%d", drv_id, pDecBuffer->m_iFrameBufferCount);
-	ret = tcc_vpu_4k_d2_dec_l(vpu_ap, VPU_DEC_REG_FRAME_BUFFER3, (codec_handle_t *) &pHandle, (void *)pDecBuffer, (void *)NULL);
-	detail_4kd2("[id:%u] VPU_DEC_REG_FRAME_BUFFER3, ret:%d", drv_id, ret);
+		detail_4kd2("[id:%u] VPU_DEC_REG_FRAME_BUFFER3 in, frame_buffer_count:%d", drv_id, pDecBuffer->m_iFrameBufferCount);
+		ret = tcc_vpu_4k_d2_dec_l(vpu_ap, VPU_DEC_REG_FRAME_BUFFER3, (codec_handle_t *) &pHandle, (void *)pDecBuffer, (void *)NULL);
+		detail_4kd2("[id:%u] VPU_DEC_REG_FRAME_BUFFER3, ret:%d", drv_id, ret);
+	}
 
 	return ret;
 }
@@ -1553,10 +1902,19 @@ static int vmgr_4kd2_dec_decode(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv
 	if (arg_decode_in->skip_mode == (int)VPU_FRAMESKIP_DISABLED) {
 		pDecInput->m_iSkipFrameMode = 0;
 	} else if (arg_decode_in->skip_mode == (int)VPU_FRAMESKIP_NON_I) {
+		int clear_fb_at_iframe_search = 0; /* default is not to clear fb.*/
+		if (get_vpu_lib_dbg_param() & VPU_DBG_LIB_CLEAR_FB_AT_IFRAME_SEARCH) {
+			clear_fb_at_iframe_search = 1;
+		}
 		pDecInput->m_iSkipFrameMode = 1;
-		detail_4kd2("[id:%u] set I-frame search", drv_id);
+		pDecInput->m_iSkipFrameMode |= (clear_fb_at_iframe_search << 5);
+		detail_4kd2("[id:%u] set I-frame search (0x%x) and clear fb(%d)",
+			drv_id, pDecInput->m_iSkipFrameMode, clear_fb_at_iframe_search);
+	} else if (arg_decode_in->skip_mode == (int)VPU_FRAMESKIP_B) {
+		pDecInput->m_iSkipFrameMode = 2;
+		err_4kd2("[id:%u] set skip non-reference pictures", drv_id);
 	} else {
-		detail_4kd2("[id:%u] invalid skip mode", drv_id);
+		detail_4kd2("[id:%u] invalid skip mode:%d", drv_id, arg_decode_in->skip_mode);
 		pDecInput->m_iSkipFrameMode = 0;
 	}
 
@@ -1584,7 +1942,7 @@ static int vmgr_4kd2_dec_decode(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv
 			pDecOutput->m_DecOutInfo.m_DisplayCropInfo.m_iCropTop,
 			pDecOutput->m_DecOutInfo.m_DisplayCropInfo.m_iCropBottom);
 
-		detail_4kd2("[id:%u] Dec Out => ret[%d] !! PicType[%d], OutIdx[%d/%d], OutStatus[%d/%d], POC[%d/%d]", drv_id, ret,
+		detail_4kd2("[id:%u] Dec Out => ret[%d] !! PicType[%d], OutIdx[%d/%d], OutStatus[%d/%d]", drv_id, ret,
 			pDecOutput->m_DecOutInfo.m_iPicType,
 			pDecOutput->m_DecOutInfo.m_iDispOutIdx,
 			pDecOutput->m_DecOutInfo.m_iDecodedIdx,
@@ -1610,7 +1968,6 @@ static int vmgr_4kd2_dec_decode(vpu_mgr_t *mgr_ctx, vpu_cmd_t *cmd_info, vpu_drv
 
 	if (ret == RETCODE_SUCCESS) {
 		(void)vmgr_4kd2_set_output(drv_info, arg_decode_out, pDecOutput, alloc_info);
-
 		each_ip->clock_ctrl->change_clock(each_ip->clock_ctrl, pDecOutput->m_DecOutInfo.m_iDecodedWidth, pDecOutput->m_DecOutInfo.m_iDecodedHeight);
 	}
 
@@ -1819,6 +2176,7 @@ static int vmgr_4kd2_decode_process(void *vpu_private, enum vpu_cmd_type cmd, vp
 		err_4kd2("[id:%u] not supported command(0x%x)", drv_id, cmd);
 		ret = 0x999;
 	}
+	break;
 	}
 
 	//V_DBG(VPU_DBG_INFO, "%s(%d)/finish mgr_ctx:%p, drv_id:%d", vmgr_dec_cmd_name(cmd), cmd, mgr_ctx, drv_id);
@@ -1975,7 +2333,8 @@ static vpu_ip_module_t vpu_4kd2_module = {
 	.cq_type = VPU_CQ_LEGACY,
 	.cq_depth = WAVE5_COMMAND_QUEUE_DEPTH,
 #endif
-	.buffer_mode = VPU_BS_MODE_LINEARBUFFR,
+	.buffer_mode = VPU_BS_MODE_LINEARBUFFER,
+	.output_mode = VPU_OUTPUT_MODE_LINEAR | VPU_OUTPUT_MODE_COMPRESSED,
 	.internal_timeout_ms = 200,
 	.enc_param_size = 0,
 	.dec_param_size = sizeof(vpu_4kd2_papam_t),

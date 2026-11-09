@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef VPU_MEM_IOCTL_H
 #define VPU_MEM_IOCTL_H
@@ -16,6 +16,7 @@
 #define TCC_VIDEO_CREATE_DMA_BUF            0x16
 #define TCC_VIDEO_RELEASE_DMA_BUF           0x17
 #define TCC_VIDEO_CREATE_DMA_BUF_2          0x18
+#define TCC_VIDEO_DMA_BUF_TO_PMAP           0x19
 #define TCC_8925S_IS_XX_CHIP                0x20
 
 //for DolbyVision

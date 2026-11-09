@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef VPU_DEBUG_H
 #define VPU_DEBUG_H
@@ -41,6 +41,7 @@ enum vdbg_mask_type {
 	VPU_DBG_LIB_USE_CB_PRINTK     = (1<<23),
 	VPU_DBG_LIB_CQ_COUNT          = (1<<24),
 	VPU_DBG_LIB_MEASURE_DEC_PERF  = (1<<25),
+	VPU_DBG_LIB_CLEAR_FB_AT_IFRAME_SEARCH   = (1<<26),
 };
 
 extern unsigned int vpu_prt_mode;
@@ -64,8 +65,8 @@ void V_DEBUG(enum vdbg_mask_type dbg_mask, const char *fn,
 	} while (0)
 #endif
 
-void vpu_dbg_get_info(int *type, int *mask);
-int get_memtrace_enable(void);
+unsigned int vpu_dbg_get_type(void);
+unsigned int vpu_dbg_get_mask(void);
 void vpu_printk(const char *fmt, ...);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
 #define vpu_wprintk vpu_printk

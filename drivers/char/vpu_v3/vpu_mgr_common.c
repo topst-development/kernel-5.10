@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_mgr_common.h"
 
@@ -117,10 +117,6 @@ enum vpu_decoded_status vmgr_convert_decoding_status(int decoding_status)
 		status = VPU_DEC_STAT_SUCCESS_FIELD_PICTURE;
 	break;
 
-	case VPU_DEC_DETECT_RESOLUTION_CHANGE:
-		status = VPU_DEC_STAT_DETECT_RESOLUTION_CHANGE;
-	break;
-
 	case VPU_DEC_INVALID_INSTANCE:
 		status = VPU_DEC_STAT_INVALID_INSTANCE;
 	break;
@@ -143,6 +139,10 @@ enum vpu_decoded_status vmgr_convert_decoding_status(int decoding_status)
 
 	case VPU_DEC_REPORT_NOT_READY:
 		status = VPU_DEC_STAT_REPORT_NOT_READY;
+	break;
+
+	case VPU_DEC_DETECT_SEQUENCE_CHANGE:
+		status = VPU_DEC_STAT_SEQUENCE_CHANGE;
 	break;
 
 	default:
@@ -264,6 +264,10 @@ int vmgr_convert_retcode(int retcode)
 
 	case RETCODE_REPORT_NOT_READY:
 		ret = VPU_RETCODE_REPORT_NOT_READY;
+	break;
+
+	case RETCODE_WRAP_AROUND:
+		ret = VPU_RETCODE_WRAP_AROUND;
 	break;
 
 	default:

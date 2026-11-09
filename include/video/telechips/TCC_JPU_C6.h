@@ -1,5 +1,5 @@
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
 /*
- * SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
  * Copyright 2025 Telechips Inc.
  * Contact: shkim@telechips.com
  */
@@ -156,6 +156,9 @@ typedef struct jpu_dec_init_t {
 
 	int m_iCbCrInterleaveMode;
 
+	// Decoding option flags
+#define JPU_ENABLE_ALIGN_WIDTH_32		(1<<27)	// align width to 32 pixels when enabled
+#define JPU_ENABLE_FRAMEBUFFER_4K_ALIGN	(1<<28)	// 4K alignment enable for frame buffer U,V plane
 	unsigned int m_uiDecOptFlags;
 
 	//! Callback Func
@@ -173,24 +176,24 @@ typedef struct jpu_dec_init_t {
 // ===========================================================================
 // [32 bit user-space bearer for |jpu_dec_init_t|]
 typedef struct jpu_dec_init_64bit_t {
-    codec_addr_t m_RegBaseVirtualAddr;
-    codec_addr_t m_BitstreamBufAddr[2];
-    int m_iBitstreamBufSize;
+	codec_addr_t m_RegBaseVirtualAddr;
+	codec_addr_t m_BitstreamBufAddr[2];
+	int m_iBitstreamBufSize;
 
-    int m_iCbCrInterleaveMode;
+	int m_iCbCrInterleaveMode;
 
-    unsigned int m_uiDecOptFlags;
+	unsigned int m_uiDecOptFlags;
 
-    //! Callback Func
-    unsigned long long cb_dummy_memcpy;
-    unsigned long long cb_dummy_memset;
-    unsigned long long cb_dummy_interrupt;
-    unsigned long long cb_dummy_ioremap;
-    unsigned long long cb_dummy_iounmap;
-    unsigned long long cb_dummy_reg_read;
-    unsigned long long cb_dummy_reg_write;
+	//! Callback Func
+	unsigned long long cb_dummy_memcpy;
+	unsigned long long cb_dummy_memset;
+	unsigned long long cb_dummy_interrupt;
+	unsigned long long cb_dummy_ioremap;
+	unsigned long long cb_dummy_iounmap;
+	unsigned long long cb_dummy_reg_read;
+	unsigned long long cb_dummy_reg_write;
 
-    int m_Reserved[19];
+	int m_Reserved[19];
 } jpu_dec_init_64bit_t;
 // ===========================================================================
 
@@ -247,9 +250,9 @@ typedef struct jpu_dec_output_t {
 // ===========================================================================
 // [32 bit user-space bearer for |jpu_dec_output_t|]
 typedef struct jpu_dec_output_64bit_t {
-    jpu_dec_output_info_t m_DecOutInfo;
-    unsigned long long m_nCurrOut[2][3];
-    int m_Reserved[25];
+	jpu_dec_output_info_t m_DecOutInfo;
+	unsigned long long m_nCurrOut[2][3];
+	int m_Reserved[25];
 } jpu_dec_output_64bit_t;
 // ===========================================================================
 

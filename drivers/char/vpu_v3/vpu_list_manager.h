@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+/* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0 */
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #ifndef VPU_LIST_MANAGER_H
 #define VPU_LIST_MANAGER_H
@@ -35,11 +35,15 @@ int vmgr_list_add(vmgr_comm_t *commData, vpu_cmd_t *arg);
 
 bool vmgr_list_is_empty(vmgr_comm_t *commData);
 
+void vmgr_list_print_cmd_queue(vmgr_comm_t *commData);
+
 int vmgr_list_get_cmd_count(vmgr_comm_t *commData);
 
 int vmgr_list_get_cmd_count_with_criteria(vmgr_comm_t *commData, unsigned int drv_id, enum vpu_op_type op_type, enum vpu_cmd_type cmd_type);
 
 int vmgr_list_get_dec_cmd_count_with_id(vmgr_comm_t *commData, unsigned int drv_id);
+
+int vmgr_list_get_enc_cmd_count_with_id(vmgr_comm_t *commData, unsigned int drv_id);
 
 //show command, not delete head
 vpu_cmd_t *vmgr_list_show_cmd(vmgr_comm_t *commData);

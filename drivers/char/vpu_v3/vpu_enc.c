@@ -1,8 +1,8 @@
-/* 
-* SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
-* Copyright 2025 Telechips Inc. 
-* Contact: jayhouse@telechips.com
-*/
+// SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0
+/*
+ * Copyright 2025 Telechips Inc.
+ * Contact: jayhouse@telechips.com
+ */
 
 #include "vpu_comm.h"
 
@@ -12,6 +12,7 @@
 #include "vpu_enc.h"
 #include "vpu_mgr_context.h"
 #include "vpu_mgr_common.h"
+#include "vpu_mem.h"
 
 #define dlog_venc(msg...)		V_DBG(VPU_DBG_INFO, "[VPU_ENC][LOG]:" msg)
 #define detail_venc(msg...)		V_DBG(VPU_DBG_DETAIL, "[VPU_ENC][DETAIL]:" msg)
@@ -136,7 +137,7 @@ static int venc_add_list(vpu_enc_drv_t *vdata, enum vpu_cmd_type cmd, void *args
 
 		ret = vmgr_list_manager_add(vdata->mgr_ctx, node);
 	} else {
-		V_DBG(VPU_DBG_ERROR, "enc_id:%u, cmd node allocation failed!", vdata->info.drv_id);
+		err_venc("enc_id:%u, cmd node allocation failed!", vdata->info.drv_id);
 		ret = -ENOMEM;
 	}
 
@@ -197,6 +198,11 @@ static vpu_cmd_t *venc_cmd_get_result(vpu_enc_drv_t *vdata, size_t copySize, enu
 		//unmatched command
 		if (cmd_result->cmd_type != match_cmd_type) {
 			err_venc("enc_id:%u,unmatched cmd, result_type:(%s)%d, match_type:(%s)%d", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), cmd_result->cmd_type, vmgr_cmd_name(match_cmd_type), match_cmd_type);
+
+			VPU_free(cmd_result->args);
+			cmd_result->args = NULL;
+			VPU_free(cmd_result);
+			cmd_result = NULL;
 		} else {
 			if (cmd_result->args != NULL) {
 				//set result
@@ -263,7 +269,7 @@ static int venc_get_next_result_cmd(vpu_enc_drv_t *vdata, void *arg)
 		}
 
 		if (next.next_cmd < 0) {
-			V_DBG(VPU_DBG_ERROR, "enc_id:%u, mapping failed, result cmd:%s(%d)", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), cmd_result->cmd_type);
+			err_venc("enc_id:%u, mapping failed, result cmd:%s(%d)", vdata->info.drv_id, vmgr_cmd_name(cmd_result->cmd_type), cmd_result->cmd_type);
 		}
 
 		next.remain_cmd = vmgr_list_manager_result_remain(vdata->mgr_ctx, vdata->info.op_type, vdata->info.drv_id);
@@ -379,13 +385,16 @@ static int venc_deinit(vpu_enc_drv_t *vdata)
 {
 	dlog_venc("enc_id:%u, clear instance, pmap type:%s(%d)", vdata->info.drv_id, vmgr_get_pmap_name(vdata->info.pmap_type), vdata->info.pmap_type);
 
-	(void)vmem_proc_free_memory((vputype)vdata->info.pmap_type);
-
-	vmem_clear_instance(vdata->info.pmap_type);
-
 	if (vdata->mgr_ctx != NULL) {
 		unsigned long accu_pixproduct;
+
+		(void)vmgr_wait_drv_cmd_idle(vdata->mgr_ctx, &vdata->info, 10000);
+
 		venc_force_close(vdata);
+
+		(void)vmem_proc_free_memory((vputype)vdata->info.pmap_type);
+
+		vmem_clear_instance(vdata->info.pmap_type);
 
 		(void)vmgr_deregister(vdata->mgr_ctx, &vdata->info);
 
@@ -413,11 +422,12 @@ static enum vpu_pmap_type venc_assign_pmap_type(vpu_enc_drv_t *vdata, venc_v3_in
 			err_venc("enc_id:%u, forced_pmap_idx:%d, already in-use index", vdata->info.drv_id, init_in->forced_pmap_idx);
 			pmap_type = VPU_PMAP_MAX;
 		} else if (inUse == 0) {
-			pmap_type = vmem_set_instance(pmap_type);
-			if ((pmap_type < 0)) {
-				err_venc("enc_id:%u, fail to set forced_pmap_idx:%d, ret:%d", vdata->info.drv_id, init_in->forced_pmap_idx, pmap_type);
+			int ret = vmem_set_instance(pmap_type);
+			if (ret < 0) {
+				err_venc("enc_id:%u, fail to set forced_pmap_idx:%d, ret:%d", vdata->info.drv_id, init_in->forced_pmap_idx, ret);
 				pmap_type = VPU_PMAP_MAX;
 			} else {
+				pmap_type = (enum vpu_pmap_type)ret;
 				if (init_in->forced_pmap_idx != pmap_type) {
 					err_venc("enc_id:%u, fail to set forced_pmap_idx:%d, get pmap_type:%d", vdata->info.drv_id, init_in->forced_pmap_idx, pmap_type);
 					pmap_type = VPU_PMAP_MAX;
@@ -540,6 +550,8 @@ static int venc_v3_proc_capability(vpu_enc_drv_t *vdata, void *arg)
 	if (vpu_capability != NULL) {
 		int max_count = 0;
 		int avail_count = 0;
+		unsigned int opened_count = 0U;
+		unsigned int encoder_idx;
 
 		vetc_memset(vpu_capability, 0x00, sizeof(vpu_capability_t), 0);
 		(void)vmgr_get_capability(VPU_OP_TYPE_ENC, vpu_capability);
@@ -549,7 +561,18 @@ static int venc_v3_proc_capability(vpu_enc_drv_t *vdata, void *arg)
 		vpu_capability->max_supported_instance = max_count;
 		vpu_capability->available_instance = avail_count;
 
+		vetc_mutex_lock(&vdata->enc_shared->shared_mutex);
+		for (encoder_idx = 0U; encoder_idx < VPU_DRV_ID_MAX; encoder_idx++) {
+			if (encoder_map[encoder_idx] == true) {
+				opened_count++;
+			}
+		}
+		vpu_capability->opened_drv = opened_count;
+		vetc_mutex_unlock(&vdata->enc_shared->shared_mutex);
+
 		vpu_capability->drv_id = vdata->info.drv_id;
+
+		dlog_venc("enc_id:%u, max_supported_instance:%d, available_instance:%d, opened_drv:%d", vdata->info.drv_id, max_count, avail_count, opened_count);
 
 		if (venc_is_from_kernel(vdata) == true) {
 			vetc_memcpy(arg, vpu_capability, sizeof(vpu_capability_t), 0);
@@ -582,28 +605,33 @@ static int venc_v3_proc_init(vpu_enc_drv_t *vdata, void *arg)
 		venc_v3_init_in_t *init_in = &enc_init->input;
 
 		vdata->info.codec_id = init_in->codec_id;
-		vdata->info.pmap_type = venc_assign_pmap_type(vdata, init_in);
-		vdata->info.pixel_product = (unsigned long)(init_in->pic_width * init_in->pic_height * init_in->frame_rate);
+		if ((vdata->info.codec_id > 0) && (vdata->info.codec_id < VCODEC_ID_MAX)) {
+			vdata->info.pmap_type = venc_assign_pmap_type(vdata, init_in);
+			vdata->info.pixel_product = (unsigned long)(init_in->pic_width * init_in->pic_height * init_in->frame_rate);
 
-		dlog_venc("enc_id:%u, map_type:%s(%d)", vdata->info.drv_id, vmgr_get_pmap_name((const int)vdata->info.pmap_type), vdata->info.pmap_type);
+			dlog_venc("enc_id:%u, map_type:%s(%d)", vdata->info.drv_id, vmgr_get_pmap_name((const int)vdata->info.pmap_type), vdata->info.pmap_type);
 
-		if (vdata->info.pmap_type < VPU_PMAP_MAX) {
-			int force_index = -1;
-			if ((init_in->enable_force_vpu_ip == 1) && (init_in->force_vpu_ip_index >= 0)) {
-				force_index = init_in->force_vpu_ip_index;
+			if (vdata->info.pmap_type < VPU_PMAP_MAX) {
+				int force_index = -1;
+				if ((init_in->enable_force_vpu_ip == 1U) && (init_in->force_vpu_ip_index >= 0)) {
+					force_index = init_in->force_vpu_ip_index;
+				}
+
+				ret = venc_register_info(vdata, force_index);
 			}
 
-			ret = venc_register_info(vdata, force_index);
-		}
+			if (ret == 0) {
+				//save init info
+				vetc_memcpy(&vdata->info.enc_init_info, init_in, sizeof(venc_v3_init_in_t), 0);
 
-		if (ret == 0) {
-			//save init info
-			vetc_memcpy(&vdata->info.enc_init_info, init_in, sizeof(venc_v3_init_in_t), 0);
-
-			ret = venc_add_list(vdata, VPU_CMD_ENC_INIT, pArg);
+				ret = venc_add_list(vdata, VPU_CMD_ENC_INIT, pArg);
+			} else {
+				VPU_free(pArg);
+				pArg = NULL;
+			}
 		} else {
-			VPU_free(pArg);
-			pArg = NULL;
+			err_venc("enc_id:%u, invalid codec_id:%u", vdata->info.drv_id, vdata->info.codec_id);
+			ret = -EINVAL;
 		}
 	}
 
@@ -613,20 +641,56 @@ static int venc_v3_proc_init(vpu_enc_drv_t *vdata, void *arg)
 static int venc_v3_proc_init_result(vpu_enc_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	vpu_cmd_t *cmd_result = NULL;
 
-	ret = venc_cmd_get_user_result(vdata, arg, sizeof(venc_v3_init_t), VPU_CMD_ENC_INIT);
+	cmd_result = venc_cmd_get_result(vdata, sizeof(venc_v3_init_t), VPU_CMD_ENC_INIT);
+	if (cmd_result != NULL) {
+		if (vdata->info.enc_init_info.enable_dma_buf_id == 1U) {
+			VPU_PhyMemInfo_t mem_info;
+			venc_v3_init_t *cmd_init = (venc_v3_init_t *)cmd_result->args;
 
+			mem_info.phys = (unsigned long)cmd_init->output.bitstream_out[VPU_PA];
+			mem_info.size = VPU_ALIGN_UP(cmd_init->output.bitstream_outsize, 4096);
+
+			cmd_init->output.bitstream_out_dma_id = -1;
+
+			if (mem_info.size != 0) {
+				ret = tcc_mem_create_dma_buf(&mem_info);
+				if (ret != 0) {
+					err_venc("create_dma_buf failed, ret:%d", ret);
+				}
+
+				cmd_init->output.bitstream_out_dma_id = mem_info.fd;
+			}
+		}
+
+		ret = venc_cmd_result_to_user(vdata, arg, cmd_result, sizeof(venc_v3_init_t));
+	} else {
+		ret = -EAGAIN;
+	}
 	return ret;
 }
 
 static int venc_v3_proc_putheader(vpu_enc_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	void *pArg = NULL;
 	size_t copySize = 0;
 
 	copySize = sizeof(venc_v3_putheader_t);
+	pArg = venc_cmd_alloc_copy(vdata, arg, copySize);
 
-	ret = venc_cmd_put(vdata, VPU_CMD_ENC_PUT_HEADER, arg, copySize);
+	if (pArg != NULL) {
+		venc_v3_putheader_t *cmd_putheader = (venc_v3_putheader_t *)pArg;
+
+		if (vdata->info.enc_init_info.enable_dma_buf_id == 1U) {
+			cmd_putheader->bitstream_buffer_addr[VPU_PA] = vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA];
+			cmd_putheader->bitstream_buffer_addr[VPU_KVA] = vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_KVA];
+			cmd_putheader->bitstream_buffer_size = vdata->info.pmap_alloc_info.bitstream_buf.size;
+		}
+	}
+
+	ret = venc_add_list(vdata, VPU_CMD_ENC_PUT_HEADER, pArg);
 
 	return ret;
 }
@@ -634,8 +698,33 @@ static int venc_v3_proc_putheader(vpu_enc_drv_t *vdata, void *arg)
 static int venc_v3_proc_putheader_result(vpu_enc_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	vpu_cmd_t *cmd_result = NULL;
 
-	ret = venc_cmd_get_user_result(vdata, arg, sizeof(venc_v3_putheader_t), VPU_CMD_ENC_PUT_HEADER);
+	cmd_result = venc_cmd_get_result(vdata, sizeof(venc_v3_putheader_t), VPU_CMD_ENC_PUT_HEADER);
+	if (cmd_result != NULL) {
+		if (vdata->info.enc_init_info.enable_dma_buf_id == 1U) {
+			venc_v3_putheader_t *cmd_putheader = (venc_v3_putheader_t *)cmd_result->args;
+			VPU_PhyMemInfo_t mem_info;
+
+			mem_info.phys = (unsigned long)cmd_putheader->bitstream_buffer_addr[VPU_PA];
+			mem_info.size = VPU_ALIGN_UP(cmd_putheader->bitstream_buffer_size, 4096);
+
+			cmd_putheader->bitstream_buffer_dma_id = -1;
+
+			if (mem_info.size != 0) {
+				ret = tcc_mem_create_dma_buf(&mem_info);
+				if (ret != 0) {
+					err_venc("create_dma_buf failed, ret:%d", ret);
+				}
+
+				cmd_putheader->bitstream_buffer_dma_id = mem_info.fd;
+			}
+		}
+
+		ret = venc_cmd_result_to_user(vdata, arg, cmd_result, sizeof(venc_v3_putheader_t));
+	} else {
+		ret = -EAGAIN;
+	}
 
 	return ret;
 }
@@ -644,10 +733,54 @@ static int venc_v3_proc_encode(vpu_enc_drv_t *vdata, void *arg)
 {
 	int ret = 0;
 	size_t copySize = 0;
+	void *pArg = NULL;
+	struct device *dev = &vdata->mgr_ctx->pdev->dev;
 
 	copySize = sizeof(venc_v3_encode_t);
+	pArg = venc_cmd_alloc_copy(vdata, arg, copySize);
 
-	ret = venc_cmd_put(vdata, VPU_CMD_ENC_ENCODE, arg, copySize);
+	if (pArg != NULL) {
+		if (vdata->info.enc_init_info.enable_dma_buf_id == 1U) {
+			int mem_ret = 0;
+			VPU_PhyMemInfo_t phy_info;
+
+			venc_v3_encode_t *cmd_encode = (venc_v3_encode_t *)pArg;
+			venc_v3_encode_in_t *cmd_encode_in = &cmd_encode->input;
+
+			if (cmd_encode_in->pic_y_dma_id > 0) {
+				phy_info.fd = cmd_encode_in->pic_y_dma_id;
+				mem_ret = tcc_mem_dma_buf_to_pmap(dev, &phy_info);
+				if (mem_ret == 0) {
+					cmd_encode_in->pic_y_addr = phy_info.phys;
+					detail_venc("y dma_buf id:%d, address:0x%x", cmd_encode_in->pic_y_dma_id, cmd_encode_in->pic_y_addr);
+				}
+			}
+
+			if (cmd_encode_in->pic_cb_dma_id > 0) {
+				phy_info.fd = cmd_encode_in->pic_cb_dma_id;
+				mem_ret = tcc_mem_dma_buf_to_pmap(dev, &phy_info);
+				if (mem_ret == 0) {
+					cmd_encode_in->pic_cb_addr = phy_info.phys;
+					detail_venc("cb dma_buf id:%d, address:0x%x", cmd_encode_in->pic_cb_dma_id, cmd_encode_in->pic_cb_addr);
+				}
+			}
+
+			if (cmd_encode_in->pic_cr_dma_id > 0) {
+				phy_info.fd = cmd_encode_in->pic_cr_dma_id;
+				mem_ret = tcc_mem_dma_buf_to_pmap(dev, &phy_info);
+				if (mem_ret == 0) {
+					cmd_encode_in->pic_cr_addr = phy_info.phys;
+					detail_venc("cr dma_buf id:%d, address:0x%x", cmd_encode_in->pic_cr_dma_id, cmd_encode_in->pic_cr_addr);
+				}
+			}
+
+			cmd_encode_in->bitstream_buffer_addr[VPU_PA] = vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_PA];
+			cmd_encode_in->bitstream_buffer_addr[VPU_KVA] = vdata->info.pmap_alloc_info.bitstream_buf.addr[VPU_KVA];
+			cmd_encode_in->bitstream_buffer_size = vdata->info.pmap_alloc_info.bitstream_buf.size;
+		}
+
+		ret = venc_add_list(vdata, VPU_CMD_ENC_ENCODE, pArg);
+	}
 
 	return ret;
 }
@@ -655,12 +788,37 @@ static int venc_v3_proc_encode(vpu_enc_drv_t *vdata, void *arg)
 static int venc_v3_proc_encode_result(vpu_enc_drv_t *vdata, void *arg)
 {
 	int ret = 0;
+	vpu_cmd_t *cmd_result = NULL;
 
-	ret = venc_cmd_get_user_result(vdata, arg, sizeof(venc_v3_encode_t), VPU_CMD_ENC_ENCODE);
+	cmd_result = venc_cmd_get_result(vdata, sizeof(venc_v3_encode_t), VPU_CMD_ENC_ENCODE);
+	if (cmd_result != NULL) {
+		if (vdata->info.enc_init_info.enable_dma_buf_id == 1U) {
+			venc_v3_encode_t *cmd_encode = (venc_v3_encode_t *)cmd_result->args;
+			venc_v3_encode_out_t *cmd_encode_out = &cmd_encode->output;
+			VPU_PhyMemInfo_t mem_info;
+
+			mem_info.phys = (unsigned long)cmd_encode_out->encoded_stream_addr[VPU_PA];
+			mem_info.size = VPU_ALIGN_UP(cmd_encode_out->encoded_stream_size, 4096);
+
+			cmd_encode_out->encoded_stream_dma_id = -1;
+
+			if (mem_info.size != 0) {
+				ret = tcc_mem_create_dma_buf(&mem_info);
+				if (ret != 0) {
+					err_venc("create_dma_buf failed, ret:%d", ret);
+				}
+
+				cmd_encode_out->encoded_stream_dma_id = mem_info.fd;
+			}
+		}
+
+		ret = venc_cmd_result_to_user(vdata, arg, cmd_result, sizeof(venc_v3_encode_t));
+	} else {
+		ret = -EAGAIN;
+	}
 
 	return ret;
 }
-
 
 static int venc_v3_proc_close(vpu_enc_drv_t *vdata, void *arg)
 {
@@ -849,6 +1007,25 @@ static int venc_open(struct inode *inode, struct file *filp)
 	vpu_drv_shared_t *shared = dev_get_drvdata(misc->parent);	//return dev->p->driver_data
 	vpu_enc_drv_t *vdata = NULL;
 	unsigned int encoder_idx;
+	unsigned int enc_id = VPU_DRV_ID_MAX;
+
+	// Find and reserve available encoder ID before allocation
+	vetc_mutex_lock(&shared->shared_mutex);
+	for (encoder_idx = 0U; encoder_idx < VPU_DRV_ID_MAX; encoder_idx++) {
+		if (encoder_map[encoder_idx] == false) {
+			// Reserve the ID immediately
+			encoder_map[encoder_idx] = true;
+			enc_id = encoder_idx;
+			break;
+		}
+	}
+	vetc_mutex_unlock(&shared->shared_mutex);
+
+	if (enc_id < VPU_DRV_ID_MAX) {
+		dlog_venc("enc_id:%u, open, alloc cnt:%d", enc_id, VPU_get_alloc_count());
+	} else {
+		dlog_venc("open (no available id), alloc cnt:%d", VPU_get_alloc_count());
+	}
 
 	vdata = VPU_alloc(sizeof(vpu_enc_drv_t));
 	if (vdata != NULL) {
@@ -858,15 +1035,10 @@ static int venc_open(struct inode *inode, struct file *filp)
 
 		vetc_mutex_lock(&shared->shared_mutex);
 
-		vdata->info.drv_id = VPU_DRV_ID_MAX;
-		for (encoder_idx = 0U; encoder_idx < VPU_DRV_ID_MAX; encoder_idx++) {
-			if (encoder_map[encoder_idx] == false) {
-				//set used
-				encoder_map[encoder_idx] = true;
-				vdata->info.drv_id = encoder_idx;
-				dlog_venc("encoder id:%d set used", vdata->info.drv_id);
-				break;
-			}
+		// Use the ID we already found and reserved
+		vdata->info.drv_id = enc_id;
+		if (enc_id < VPU_DRV_ID_MAX) {
+			dlog_venc("enc_id:%u, set used", vdata->info.drv_id);
 		}
 
 		atomic_inc(&shared->reference_count);
@@ -876,9 +1048,11 @@ static int venc_open(struct inode *inode, struct file *filp)
 			(void)venc_init(vdata);
 		} else {
 			ret = -ENODEV;
+			dlog_venc("enc_id:%u, Failed to allocate device ID", vdata->info.drv_id);
 		}
 	} else {
 		ret = -ENOMEM;
+		dlog_venc("Failed to allocate memory");
 	}
 
 	if (ret != 0) {
@@ -894,21 +1068,25 @@ static int venc_open(struct inode *inode, struct file *filp)
 
 static int venc_release(struct inode *inode, struct file *filp)
 {
+	int enc_id = 0;
 	vpu_enc_drv_t *vdata = (vpu_enc_drv_t *)filp->private_data;
 	vpu_drv_shared_t *shared = vdata->enc_shared;
 
-	atomic_dec(&shared->reference_count);
+	enc_id = vdata->info.drv_id;
+
 	mutex_lock(&shared->shared_mutex);
+	atomic_dec(&shared->reference_count);
 
 	(void)venc_deinit(vdata);
-	encoder_map[vdata->info.drv_id] = false;
-	dlog_venc("encoder id:%d, set unused\n", vdata->info.drv_id);
+	encoder_map[enc_id] = false;
+	dlog_venc("enc_id:%u, set unused\n", enc_id);
 
 	mutex_unlock(&shared->shared_mutex);
 
 	VPU_free(vdata);
 
-	//dlog_venc("venc release, ref_count:%d", atomic_read(&shared->reference_count));
+	dlog_venc("enc_id:%u, release, alloc cnt:%d", enc_id, VPU_get_alloc_count());
+	VPU_mem_usage();
 	return 0;
 }
 
@@ -935,7 +1113,7 @@ int venc_probe(struct platform_device *pdev)
 	enc_shared = (vpu_drv_shared_t *)VPU_alloc(sizeof(vpu_drv_shared_t));
 	if (enc_shared == NULL) {
 		ret = -ENOMEM;
-		V_DBG(VPU_DBG_ERROR, "enc_shared alloc failed");
+		err_venc("enc_shared alloc failed");
 	} else {
 		misc = &enc_shared->misc;
 		mutex_init(&enc_shared->shared_mutex);
@@ -946,7 +1124,7 @@ int venc_probe(struct platform_device *pdev)
 		misc->parent = &pdev->dev; //to get shared ptr from vdec_open()
 
 		if (misc_register(misc) != 0) {
-			V_DBG(VPU_DBG_ERROR, "VPU %s: Couldn't register device.", pdev->name);
+			err_venc("VPU %s: Couldn't register device.", pdev->name);
 			ret = -EBUSY;
 		} else {
 			platform_set_drvdata(pdev, enc_shared);
@@ -983,4 +1161,3 @@ VREMOVE_RET_TYPE venc_remove(struct platform_device *pdev)
 EXPORT_SYMBOL(venc_remove);
 
 #endif //#if DEFINED_CONFIG_VENC
-
