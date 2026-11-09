@@ -24,6 +24,11 @@ static void vmgr_list_close_mark_drv_for_cmd(vpu_cmd_t *cmd)
 	}
 }
 
+void vmgr_list_close_mark(vpu_cmd_t *cmd)
+{
+	vmgr_list_close_mark_drv_for_cmd(cmd);
+}
+
 void vmgr_list_flush(vpu_dllist_t *list)
 {
 	vpu_cmd_t *cmd = NULL;

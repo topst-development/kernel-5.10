@@ -654,11 +654,14 @@ int vmgr_external_all_close(vpu_mgr_t *mgr_ctx, int wait_ms)
 			detail_vmgr("[%s] call vmgr_process_ex, drv_id:%d", vmgr_get_ip_name(mgr_ctx->each_ip->ip_type), drv_id);
 
 			node = vmgr_list_alloc(&mgr_ctx->comm_data);
-			if (vmgr_process_ex(mgr_ctx, node, VPU_OP_TYPE_DEC, drv_id, VPU_DEC_CLOSE, &ret)) {
+			if (vmgr_process_ex(mgr_ctx, node, VPU_OP_TYPE_DEC, drv_id, VPU_CMD_DEC_CLOSE, &ret)) {
 				max_count = wait_ms / 10;
 
 				while (vmgr_get_opened(mgr_ctx, VPU_OP_TYPE_DEC, drv_id) == true) {
-					max_count--;
+					if (max_count-- <= 0) {
+						err_vmgr("timeout waiting for DEC close, drv_id:%d", drv_id);
+						break;
+					}
 					usleep_range(10000, 11000); //msleep(10);
 				}
 			}
@@ -671,11 +674,14 @@ int vmgr_external_all_close(vpu_mgr_t *mgr_ctx, int wait_ms)
 			detail_vmgr("[%s] call vmgr_process_ex, drv_id:%d", vmgr_get_ip_name(mgr_ctx->each_ip->ip_type), drv_id);
 
 			node = vmgr_list_alloc(&mgr_ctx->comm_data);
-			if (vmgr_process_ex(mgr_ctx, node, VPU_OP_TYPE_ENC, drv_id, VPU_ENC_CLOSE, &ret)) {
+			if (vmgr_process_ex(mgr_ctx, node, VPU_OP_TYPE_ENC, drv_id, VPU_CMD_ENC_CLOSE, &ret)) {
 				max_count = wait_ms / 10;
 
 				while (vmgr_get_opened(mgr_ctx, VPU_OP_TYPE_ENC, drv_id) == true) {
-					max_count--;
+					if (max_count-- <= 0) {
+						err_vmgr("timeout waiting for ENC close, drv_id:%d", drv_id);
+						break;
+					}
 					usleep_range(10000, 11000); //msleep(10);
 				}
 			}
@@ -1449,9 +1455,10 @@ static int vmgr_operation(vpu_mgr_t *mgr_ctx)
 					void *poll_data = cmd->poll_data;
 					int dev_opened = atomic_read(&mgr_ctx->dev_opened);
 
+					vmgr_list_close_mark(cmd);
 					vmgr_list_add_pool(cmdQueue, cmd);
 
-					err_vmgr("abnormal exception or external command was processed!! 0x%p - %d", poll_data, dev_opened);
+					dlog_vmgr("external command was processed, poll_data:0x%p, dev_opened:%d", poll_data, dev_opened);
 				}
 			} else {
 				//add to command pool to re-use

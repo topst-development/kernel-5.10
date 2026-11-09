@@ -10,6 +10,7 @@
 #include "vpu_comm.h"
 #include "vpu_internal_type.h"
 
+void vmgr_list_close_mark(vpu_cmd_t *cmd);
 void vmgr_list_flush(vpu_dllist_t *list);
 
 void vmgr_list_flush_sync(vpu_dllist_t *list);
