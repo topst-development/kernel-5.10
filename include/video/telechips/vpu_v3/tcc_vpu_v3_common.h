@@ -45,7 +45,6 @@ enum vpu_codec_id {
 	VCODEC_ID_MPEG2,      /**< MPEG-2 video codec. */
 	VCODEC_ID_MPEG4,      /**< MPEG-4 video codec. */
 	VCODEC_ID_H263,       /**< H.263 video codec. */
-	VCODEC_ID_DIVX,       /**< DivX video codec. */
 	VCODEC_ID_AVS,        /**< AVS video codec. */
 	VCODEC_ID_MJPG,       /**< Motion JPEG codec. */
 	VCODEC_ID_VP8,        /**< VP8 video codec. */

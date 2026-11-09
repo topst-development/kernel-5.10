@@ -164,7 +164,6 @@ static inline int vremove_return(void) { return 0; }
 #define CODEC_NAME_MPEG2	"mpeg-1/2"
 #define CODEC_NAME_MPEG4	"mpeg-4"
 #define CODEC_NAME_H263		"h.263"
-#define CODEC_NAME_DIVX		"divx"
 #define CODEC_NAME_AVS		"avs"
 #define CODEC_NAME_MJPEG	"mjpeg"
 #define CODEC_NAME_VP8		"vp8"

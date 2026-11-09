@@ -216,7 +216,7 @@
 /*
  * VPU FW
  */
-//#define ENABLE_VPU_FW_LOADING
+#define ENABLE_VPU_FW_LOADING
 #if defined (ENABLE_VPU_FW_LOADING)
 #define VPU_FW_SIZE (8 * 512 * 1024)
 #else
