@@ -9,7 +9,7 @@
 
 #include "TCCxxxx_VPU_CODEC_COMMON.h"
 
-#define VPU_API_VERSION "6.0"
+#define VPU_API_VERSION "6.1"
 
 /**
  @brief Specific operation codes
@@ -576,7 +576,7 @@ typedef struct dec_output_info_t {
 	int m_iExtAvcPocPic;                      // H.264 Picture Order Count info.
 	int m_iExtMp2ActiveFormat;                // MPEG-2 Active format info.
 
-	unsigned int m_Reserved[28];
+	unsigned int m_Reserved[29];
 } dec_output_info_t;
 
 typedef struct dec_output_t {

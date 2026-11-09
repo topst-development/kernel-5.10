@@ -9,7 +9,7 @@
 
 #include "TCCxxxx_VPU_CODEC_COMMON.h"
 
-#define VPU4K_D2_API_VERSION "3.0"
+#define VPU4K_D2_API_VERSION "3.1"
 
 //specific operation code
 #define VPU4K_D2_GET_VERSION        0x1000 /**< Command to get the version of the VPU 4K D2 decoder. */
@@ -142,7 +142,7 @@ typedef struct vpu4k_dec_ctrl_log_status_t {
 /**
   @brief Structure for VPU_4KD2_SET_FW_ADDRESS command
   */
-typedef struct vpu4K_D2_dec_set_fw_addr_t {
+typedef struct vpu_4K_D2_dec_set_fw_addr_t {
 	codec_addr_t m_FWBaseAddr; /**< Address of VPU4K D2 firmware. */
 	int iReserved[6];
 } vpu4K_dec_set_fw_addr_t;
@@ -667,6 +667,7 @@ typedef struct vpu4k_dec_buffer3_t {
 	// physical[0] and virtual[1] address of a frame buffer of the decoder.
 	codec_addr_t	m_addrFrameBuffer[2][64][9]; //if the output is linear, the required number of buffers doubles
 	unsigned int	m_iFrameBufferCount;
+	codec_addr_t	m_addrFrameBufferExt[2];
 	unsigned int	m_Reserved[31];
 } vpu4k_dec_buffer3_t;
 
